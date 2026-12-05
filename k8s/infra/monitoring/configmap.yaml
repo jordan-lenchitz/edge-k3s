@@ -1,0 +1,37 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alloy-config
+  namespace: monitoring
+data:
+  config.alloy: |
+    // built-in node metrics (replaces running a separate node-exporter pod)
+    prometheus.exporter.unix "node" {
+      procfs_path = "/host/proc"
+      sysfs_path  = "/host/sys"
+    }
+
+    prometheus.scrape "node" {
+      targets         = prometheus.exporter.unix.node.targets
+      scrape_interval = "60s"
+      forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+    }
+
+    prometheus.scrape "apps" {
+      targets = [
+        { "__address__" = "hub.apps.svc.cluster.local:8080",   "job" = "hub" },
+        { "__address__" = "gatus.apps.svc.cluster.local:8080", "job" = "gatus" },
+      ]
+      scrape_interval = "60s"
+      forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+    }
+
+    prometheus.remote_write "grafana_cloud" {
+      endpoint {
+        url = sys.env("GRAFANA_CLOUD_PROM_URL")
+        basic_auth {
+          username = sys.env("GRAFANA_CLOUD_PROM_USER")
+          password = sys.env("GRAFANA_CLOUD_API_KEY")
+        }
+      }
+    }

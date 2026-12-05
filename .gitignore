@@ -1,0 +1,23 @@
+# tofu / terraform
+**/.terraform/
+**/.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+override.tf
+override.tf.json
+
+# secrets & keys
+age.key
+*.agekey
+kubeconfig
+kubeconfig.yaml
+.env
+.env.*
+
+# os / editor
+.DS_Store
+*.swp
+*~

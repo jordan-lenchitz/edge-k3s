@@ -1,0 +1,5 @@
+creation_rules:
+  - path_regex: .*\.sops\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    # replace with your age public key after running: age-keygen -o age.key
+    age: age1replace_with_your_public_key_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx

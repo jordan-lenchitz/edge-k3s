@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gatus-config
+  namespace: apps
+data:
+  config.yaml: |
+    metrics: true
+    storage:
+      type: memory
+    ui:
+      title: status | jordan lenchitz
+      header: edge-k3s status
+      default-sort-by: group
+    endpoints:
+      - name: edge-k3s hub
+        group: cluster
+        url: "http://hub.apps.svc.cluster.local:8080/healthz"
+        interval: 60s
+        conditions:
+          - "[STATUS] == 200"
+          - "[RESPONSE_TIME] < 500"
+
+      - name: resume
+        group: sites
+        url: "https://resume.jordanlenchitz.org"
+        interval: 5m
+        conditions:
+          - "[STATUS] == 200"
+
+      - name: collatz 2d
+        group: sites
+        url: "https://jordanlenchitz.fyi"
+        interval: 5m
+        conditions:
+          - "[STATUS] == 200"
+
+      - name: collatz 3d
+        group: sites
+        url: "https://jordanlenchitz.fyi/3D"
+        interval: 5m
+        conditions:
+          - "[STATUS] == 200"
+
+      - name: jordanlenchitz.xyz
+        group: sites
+        url: "https://jordanlenchitz.xyz"
+        interval: 5m
+        conditions:
+          - "[STATUS] == 200"
