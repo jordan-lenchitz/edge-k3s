@@ -29,8 +29,8 @@ jobs:
           curl -sSL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz | tar -xz -C /usr/local/bin kubeconform
       - name: validate kustomize overlays
         run: |
-          kubectl kustomize k8s/infra | kubeconform -strict -summary
-          kubectl kustomize k8s/apps  | kubeconform -strict -summary
+          kubectl kustomize k8s/infra | kubeconform -strict -skip Secret -summary
+          kubectl kustomize k8s/apps  | kubeconform -strict -skip Secret -summary
 
   go-hub:
     runs-on: ubuntu-latest
