@@ -13,13 +13,14 @@ apt-get install -y curl zram-tools unattended-upgrades apt-listchanges
 
 cat <<'EOF' > /etc/default/zramswap
 ALGO=lz4
-PERCENT=50
+PERCENT=100
 PRIORITY=100
 EOF
 
 cat <<'EOF' > /etc/sysctl.d/99-edge-k3s.conf
-# prefer keeping active working set in ram, spill cold pages to zram/swap before OOM
-vm.swappiness = 10
+# prefer compressing cold anonymous pages into in-RAM zram so executable/sqlite page cache stays hot in RAM
+vm.swappiness = 150
+vm.page-cluster = 0
 vm.vfs_cache_pressure = 50
 fs.inotify.max_user_watches = 524288
 fs.inotify.max_user_instances = 512
@@ -32,14 +33,30 @@ disable:
   - traefik
   - servicelb
   - metrics-server
+  - local-storage
 disable-helm-controller: true
+disable-cloud-controller: true
 kube-apiserver-arg:
   - "enable-admission-plugins=NodeRestriction"
+kube-controller-manager-arg:
+  - "node-monitor-grace-period=2m"
+  - "node-monitor-period=15s"
 kubelet-arg:
+  - "node-status-update-frequency=30s"
   - "system-reserved=cpu=100m,memory=150Mi"
   - "eviction-hard=memory.available<80Mi,nodefs.available<10%"
 EOF
 chmod 0600 /etc/rancher/k3s/config.yaml
+
+# tune Go GC for k3s on a 1 GB VM
+mkdir -p /etc/systemd/system/k3s.service.d
+cat <<'EOF' > /etc/systemd/system/k3s.service.d/10-memlimit.conf
+[Service]
+Environment="GOGC=50"
+Environment="GOMEMLIMIT=280MiB"
+EOF
+
+systemctl disable --now google-osconfig-agent 2>/dev/null || true
 
 # apply sysctl + enable/restart zram so /etc/default/zramswap takes effect
 sysctl --system
