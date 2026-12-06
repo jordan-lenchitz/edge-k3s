@@ -3,4 +3,5 @@ kind: Kustomization
 resources:
   - security
   - cloudflared
-  - monitoring
+  # uncomment once Grafana Cloud creds are encrypted in monitoring/secret.sops.yaml:
+  # - monitoring
