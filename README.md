@@ -4,7 +4,7 @@ single-node k3s cluster on a gcp always-free e2-micro (1 gb ram, 30 gb hdd) for 
 
 ## links
 
-- https://edge.jordan-lenchitz.org (hub page served from this cluster)
+- https://edge.jordan-lenchitz.org and https://k3s.jordan-lenchitz.org (hub page served from this cluster)
 - https://status.jordan-lenchitz.org (gatus uptime page)
 - https://resume.jordanlenchitz.org (resume)
 - https://jordanlenchitz.fyi and https://jordanlenchitz.fyi/3D (2d & 3d collatz tree visualizers)
@@ -20,11 +20,11 @@ single-node k3s cluster on a gcp always-free e2-micro (1 gb ram, 30 gb hdd) for 
 
 ## the rules of 1 gb kubernetes
 
-- flux cd trimmed to source, kustomize, and helm controllers (~120 mb)
-- k3s installed with traefik, servicelb, and metrics-server disabled (~280 mb)
+- flux cd trimmed to source and kustomize controllers (~80 mb, with `GOMEMLIMIT=64MiB`)
+- k3s installed with traefik, servicelb, metrics-server, local-storage, cloud-controller, and built-in helm-controller disabled (`GOMEMLIMIT=420MiB`)
 - cloudflared runs inside the cluster over an outbound tunnel straight to clusterip services
 - sops + age keeps encrypted secrets right in git and flux decrypts them in memory
-- lz4 zram + 2 gb disk swapfile with vm.swappiness=10 for pull/reconcile spikes
+- 100% lz4 zram with `vm.swappiness=150` and `vm.page-cluster=0` (no HDD swapfile, avoiding 22-IOPS pd-standard freezes)
 - grafana alloy scrapes node + app metrics (~50 mb) and remote-writes to grafana cloud free tier
 - gcp always-free settings locked down in tofu: us-east1, pd-standard 30 gb, standard network tier (200 gb/mo free egress), ephemeral ip
 
@@ -62,7 +62,7 @@ gcloud compute ssh edge-k3s --zone us-east1-b --tunnel-through-iap -- "sudo cat 
 3. generate an age key for sops, put the public key in .sops.yaml, and load the private key into the cluster
 
 ```bash
-age-keygen -o age.key
+age-keygen -pq=false -o age.key
 kubectl create namespace flux-system
 kubectl create secret generic sops-age \
   --namespace=flux-system \
@@ -87,5 +87,5 @@ flux bootstrap github \
   --branch=main \
   --path=clusters/edge \
   --personal \
-  --components=source-controller,kustomize-controller,helm-controller
+  --components=source-controller,kustomize-controller
 ```

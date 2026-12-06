@@ -58,23 +58,31 @@ EOF
 
 systemctl disable --now google-osconfig-agent 2>/dev/null || true
 
-# apply sysctl + enable/restart zram so /etc/default/zramswap takes effect
+# apply sysctl + enable/restart zram (zram-only; no HDD swapfile to avoid 22-IOPS pd-standard freezes)
 sysctl --system
 systemctl enable zramswap
 systemctl restart zramswap
-
-# 2 GB disk swapfile as a lower-priority safety net behind zram
-if [ ! -f /swapfile ]; then
-  fallocate -l 2G /swapfile
-  chmod 600 /swapfile
-  mkswap /swapfile
-  echo '/swapfile none swap sw,pri=10 0 0' >> /etc/fstab
-  swapon -a
-fi
 
 # install k3s (uses /etc/rancher/k3s/config.yaml)
 if ! command -v k3s >/dev/null 2>&1; then
   curl -sfL https://get.k3s.io | sh -
 fi
+
+# persist coredns probe timeout patch across k3s upgrades and reboots (default 1s trips on 0.25 vCPU e2-micro)
+cat <<'EOF' > /etc/systemd/system/k3s-coredns-tune.service
+[Unit]
+Description=Tune CoreDNS probe timeouts for e2-micro
+After=k3s.service
+Wants=k3s.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env bash -c 'for i in $(seq 1 30); do /usr/local/bin/k3s kubectl -n kube-system get deploy coredns >/dev/null 2>&1 && break; sleep 2; done; /usr/local/bin/k3s kubectl -n kube-system patch deploy coredns --type=json -p="[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/livenessProbe/timeoutSeconds\",\"value\":5},{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/readinessProbe/timeoutSeconds\",\"value\":5}]"'
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable --now k3s-coredns-tune.service || true
 
 touch /var/lib/edge-k3s-bootstrapped

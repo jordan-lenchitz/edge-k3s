@@ -17,6 +17,9 @@ patches:
         spec:
           containers:
           - name: manager
+            env:
+            - name: GOMEMLIMIT
+              value: "64MiB"
             livenessProbe:
               initialDelaySeconds: 45
               periodSeconds: 15
