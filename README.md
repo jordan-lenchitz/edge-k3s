@@ -89,3 +89,17 @@ flux bootstrap github \
   --personal \
   --components=source-controller,kustomize-controller
 ```
+
+## on-demand flux
+
+on a 0.25 vcpu `e2-micro`, keeping `source-controller` and `kustomize-controller` scaled to `0` at idle leaves plenty of headroom for `cloudflared`, `hub`, `gatus`, and `coredns`. whenever you push k8s manifest changes to `main` and want flux to reconcile, scale them up briefly and back down once applied:
+
+```bash
+# scale up to reconcile latest main
+gcloud compute ssh edge-k3s --zone us-east1-b --tunnel-through-iap -- \
+  "sudo k3s kubectl -n flux-system scale deploy source-controller kustomize-controller --replicas=1"
+
+# scale back down once reconciled
+gcloud compute ssh edge-k3s --zone us-east1-b --tunnel-through-iap -- \
+  "sudo k3s kubectl -n flux-system scale deploy source-controller kustomize-controller --replicas=0"
+```
