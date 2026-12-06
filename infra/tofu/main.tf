@@ -63,9 +63,7 @@ resource "google_compute_instance" "node" {
 
   metadata = {
     enable-oslogin = "TRUE"
-    user-data = templatefile("${path.module}/cloud-init.yaml.tftpl", {
-      hostname = var.vm_name
-    })
+    startup-script = templatefile("${path.module}/startup.sh.tftpl", {})
   }
 
   service_account {
