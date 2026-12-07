@@ -330,69 +330,66 @@ const indexHTML = `<!doctype html>
     :root { color-scheme: dark; }
     body {
       margin: 0;
-      padding: 2.5rem 1.25rem 3.5rem;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      padding: 2.75rem 1.25rem 3.5rem;
+      font-family: "EB Garamond", Garamond, "Adobe Garamond Pro", Georgia, "Times New Roman", serif;
       background: #0d1117;
-      color: #c9d1d9;
-      line-height: 1.6;
-      font-size: 0.92rem;
+      color: #d0d7de;
+      line-height: 1.65;
+      font-size: 1.08rem;
     }
-    main { max-width: 720px; margin: 0 auto; }
-    h1 { font-size: 1.25rem; font-weight: 600; color: #f0f6fc; margin: 0 0 0.4rem; }
+    main { max-width: 660px; margin: 0 auto; }
+    h1 { font-size: 1.65rem; font-weight: 500; color: #f0f6fc; margin: 0 0 0.4rem; }
     h2 {
-      font-size: 0.8rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: #8b949e;
-      margin: 1.75rem 0 0.6rem;
+      font-size: 1.15rem;
+      font-weight: 500;
+      font-style: italic;
+      color: #9aa4b0;
+      margin: 1.8rem 0 0.55rem;
     }
-    p { margin: 0 0 1.25rem; color: #8b949e; }
+    p { margin: 0 0 1.25rem; color: #9aa4b0; }
     ul { list-style: none; padding: 0; margin: 0 0 1.5rem; }
-    li { margin: 0.45rem 0; }
-    a { color: #58a6ff; text-decoration: none; }
+    li { margin: 0.4rem 0; }
+    a { color: #79c0ff; text-decoration: none; }
     a:hover { text-decoration: underline; }
     .desc { color: #8b949e; }
     .panel {
-      background: #161b22;
-      border: 1px solid #21262d;
-      border-radius: 6px;
-      padding: 0.85rem 1rem;
-      margin-bottom: 1rem;
+      border-left: 2px solid #262c36;
+      padding: 0.25rem 0 0.25rem 1rem;
+      margin-bottom: 1.1rem;
       overflow-x: auto;
     }
     .trace {
       margin: 0;
-      color: #7ee787;
-      font-size: 0.84rem;
+      font-family: inherit;
+      color: #e6edf3;
+      font-size: 1rem;
       white-space: pre-wrap;
       word-break: break-word;
     }
     .sub {
-      margin-top: 0.5rem;
-      font-size: 0.8rem;
+      margin-top: 0.45rem;
+      font-size: 0.94rem;
       color: #8b949e;
     }
-    .sub span { color: #c9d1d9; }
+    .sub span { color: #d0d7de; }
     .kv {
       display: grid;
-      grid-template-columns: minmax(120px, 165px) 1fr;
-      gap: 0.3rem 0.75rem;
-      font-size: 0.83rem;
+      grid-template-columns: minmax(115px, 150px) 1fr;
+      gap: 0.28rem 0.75rem;
+      font-size: 0.98rem;
     }
     .k { color: #8b949e; }
-    .v { color: #c9d1d9; word-break: break-word; }
+    .v { color: #d0d7de; word-break: break-word; }
     .note {
-      font-size: 0.83rem;
-      color: #8b949e;
+      font-size: 1rem;
+      color: #b1bac4;
       margin: 0;
     }
-    .note strong { color: #c9d1d9; font-weight: 600; }
     .footer {
-      margin-top: 1.5rem;
+      margin-top: 1.75rem;
       padding-top: 0.9rem;
       border-top: 1px solid #21262d;
-      font-size: 0.8rem;
+      font-size: 0.92rem;
       color: #8b949e;
       display: flex;
       justify-content: space-between;
@@ -417,10 +414,10 @@ const indexHTML = `<!doctype html>
     <h2>how this page reached you (0 inbound ports)</h2>
     <div class="panel">
       <p class="note">
-        <strong>0 public inbound ports</strong> are open on this vm (vpc deny-all ingress; ssh is iap-tunnel only).
-        <strong>cloudflared</strong> in the <code>networking</code> namespace dials outbound-only connections to cloudflare edge,
-        and <strong>default-deny NetworkPolicies</strong> + <strong>restricted Pod Security Standards</strong>
-        (non-root uid 65532, read-only rootfs, all capabilities dropped, RuntimeDefault seccomp) isolate this pod inside <code>{{.Pod.Namespace}}</code>.
+        0 public inbound ports are open on this vm (vpc deny-all ingress; ssh is iap-tunnel only).
+        cloudflared in the networking namespace dials outbound-only connections to cloudflare edge,
+        and default-deny network policies plus restricted pod security standards
+        (non-root uid 65532, read-only rootfs, all capabilities dropped, RuntimeDefault seccomp) isolate this pod inside {{.Pod.Namespace}}.
       </p>
     </div>
 
