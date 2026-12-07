@@ -41,6 +41,27 @@ spec:
         - protocol: TCP
           port: 8080
 ---
+# allow gatus in apps ns to probe hub on port 8080
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-gatus-to-hub
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels:
+      app: hub
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: gatus
+      ports:
+        - protocol: TCP
+          port: 8080
+---
 # allow grafana alloy in monitoring ns to scrape /metrics in apps
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

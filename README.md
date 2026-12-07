@@ -1,6 +1,6 @@
 # edge-k3s
 
-single-node k3s cluster on a gcp always-free e2-micro (1 gb ram, 30 gb hdd) for $0/month
+single-node k3s cluster on a gcp always-free e2-micro vm (1 gb ram, 30 gb hdd) for $0/month
 
 ## links
 
@@ -12,7 +12,7 @@ single-node k3s cluster on a gcp always-free e2-micro (1 gb ram, 30 gb hdd) for 
 
 ## layout
 
-- infra/tofu: opentofu for the us-east1 e2-micro, firewall rules, and cloudflare tunnel + dns + access
+- infra/tofu: opentofu for the us-east1 e2-micro vm, firewall rules, and cloudflare tunnel + dns + access
 - clusters/edge: flux cd gitops entry point with sops + age decryption
 - k8s/infra: pod security standards, network policies, resource quotas, cloudflared, grafana alloy
 - k8s/apps: tiny go hub page and gatus
@@ -92,7 +92,7 @@ flux bootstrap github \
 
 ## on-demand flux
 
-on a 0.25 vcpu `e2-micro`, keeping `source-controller` and `kustomize-controller` scaled to `0` at idle leaves plenty of headroom for `cloudflared`, `hub`, `gatus`, and `coredns`. whenever you push k8s manifest changes to `main` and want flux to reconcile, scale them up briefly and back down once applied:
+on a 0.25 vcpu `e2-micro` vm, keeping `source-controller` and `kustomize-controller` scaled to `0` at idle leaves plenty of headroom for `cloudflared`, `hub`, `gatus`, and `coredns`. whenever you push k8s manifest changes to `main` and want flux to reconcile, scale them up briefly and back down once applied:
 
 ```bash
 # scale up to reconcile latest main

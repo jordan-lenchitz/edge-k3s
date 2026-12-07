@@ -13,7 +13,7 @@ data:
       header: edge-k3s status
       default-sort-by: group
     endpoints:
-      - name: edge-k3s hub
+      - name: edge-k3s hub (healthz)
         group: cluster
         url: "http://hub.apps.svc.cluster.local:8080/healthz"
         interval: 60s
@@ -21,30 +21,18 @@ data:
           - "[STATUS] == 200"
           - "[RESPONSE_TIME] < 500"
 
-      - name: resume
-        group: sites
-        url: "https://resume.jordanlenchitz.org"
-        interval: 5m
+      - name: edge-k3s hub (index)
+        group: cluster
+        url: "http://hub.apps.svc.cluster.local:8080/"
+        interval: 60s
         conditions:
           - "[STATUS] == 200"
+          - "[RESPONSE_TIME] < 500"
 
-      - name: collatz 2d
-        group: sites
-        url: "https://jordanlenchitz.fyi"
-        interval: 5m
+      - name: edge-k3s hub (meta)
+        group: cluster
+        url: "http://hub.apps.svc.cluster.local:8080/meta"
+        interval: 60s
         conditions:
           - "[STATUS] == 200"
-
-      - name: collatz 3d
-        group: sites
-        url: "https://jordanlenchitz.fyi/3D"
-        interval: 5m
-        conditions:
-          - "[STATUS] == 200"
-
-      - name: jordanlenchitz.xyz
-        group: sites
-        url: "https://jordanlenchitz.xyz"
-        interval: 5m
-        conditions:
-          - "[STATUS] == 200"
+          - "[RESPONSE_TIME] < 500"
