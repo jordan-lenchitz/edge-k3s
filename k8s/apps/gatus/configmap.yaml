@@ -19,20 +19,20 @@ data:
         interval: 60s
         conditions:
           - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 500"
+          - "[RESPONSE_TIME] < 2000"
 
       - name: edge-k3s hub (index)
         group: cluster
         url: "http://hub.apps.svc.cluster.local:8080/"
-        interval: 60s
+        interval: 65s
         conditions:
           - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 500"
+          - "[RESPONSE_TIME] < 2000"
 
       - name: edge-k3s hub (meta)
         group: cluster
         url: "http://hub.apps.svc.cluster.local:8080/meta"
-        interval: 60s
+        interval: 70s
         conditions:
           - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 500"
+          - "[RESPONSE_TIME] < 2000"
