@@ -99,11 +99,18 @@ func formatBytes(b uint64) string {
 	}
 }
 
+func formatGoVersion(v string) string {
+	if strings.HasPrefix(v, "go") && !strings.HasPrefix(v, "go ") {
+		return "go " + strings.TrimPrefix(v, "go")
+	}
+	return v
+}
+
 func inspectSelf() binaryInfo {
 	info := binaryInfo{
 		Path:        "/hub",
 		SHA256Short: "unknown",
-		GoVersion:   runtime.Version(),
+		GoVersion:   formatGoVersion(runtime.Version()),
 		GOOS:        runtime.GOOS,
 		GOARCH:      runtime.GOARCH,
 		CGOEnabled:  "unknown",
@@ -129,7 +136,7 @@ func inspectSelf() binaryInfo {
 
 	if bi, ok := debug.ReadBuildInfo(); ok {
 		if bi.GoVersion != "" {
-			info.GoVersion = bi.GoVersion
+			info.GoVersion = formatGoVersion(bi.GoVersion)
 		}
 		for _, s := range bi.Settings {
 			switch s.Key {
@@ -342,7 +349,6 @@ const indexHTML = `<!doctype html>
     h2 {
       font-size: 1.15rem;
       font-weight: 500;
-      font-style: italic;
       color: #9aa4b0;
       margin: 1.8rem 0 0.55rem;
     }
@@ -380,10 +386,19 @@ const indexHTML = `<!doctype html>
     }
     .k { color: #8b949e; }
     .v { color: #d0d7de; word-break: break-word; }
-    .note {
-      font-size: 1rem;
-      color: #b1bac4;
+    .bullets {
+      list-style: disc;
+      padding-left: 1.25rem;
       margin: 0;
+      color: #b1bac4;
+      font-size: 1rem;
+    }
+    .bullets li { margin: 0.3rem 0; }
+    .bullets ul {
+      list-style: circle;
+      padding-left: 1.25rem;
+      margin: 0.2rem 0 0.35rem;
+      color: #9aa4b0;
     }
     .footer {
       margin-top: 1.75rem;
@@ -413,12 +428,23 @@ const indexHTML = `<!doctype html>
 
     <h2>how this page reached you (0 inbound ports)</h2>
     <div class="panel">
-      <p class="note">
-        0 public inbound ports are open on this vm (vpc deny-all ingress; ssh is iap-tunnel only).
-        cloudflared in the networking namespace dials outbound-only connections to cloudflare edge,
-        and default-deny network policies plus restricted pod security standards
-        (non-root uid 65532, read-only rootfs, all capabilities dropped, RuntimeDefault seccomp) isolate this pod inside {{.Pod.Namespace}}.
-      </p>
+      <ul class="bullets">
+        <li>0 public inbound ports are open on this vm
+          <ul>
+            <li>vpc firewall is deny-all ingress</li>
+            <li>ssh is iap-tunnel only</li>
+          </ul>
+        </li>
+        <li>cloudflared in the networking namespace dials outbound-only connections to cloudflare edge</li>
+        <li>default-deny network policies and restricted pod security standards isolate this pod inside {{.Pod.Namespace}}
+          <ul>
+            <li>non-root uid 65532</li>
+            <li>read-only rootfs</li>
+            <li>all capabilities dropped</li>
+            <li>RuntimeDefault seccomp</li>
+          </ul>
+        </li>
+      </ul>
     </div>
 
     <h2>self-inspection</h2>
