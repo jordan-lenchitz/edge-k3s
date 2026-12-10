@@ -25,6 +25,11 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "edge" {
     }
 
     ingress_rule {
+      hostname = "admin.${var.domain}"
+      service  = "http://hub.apps.svc.cluster.local:8080"
+    }
+
+    ingress_rule {
       hostname = "${var.status_subdomain}.${var.domain}"
       service  = "http://gatus.apps.svc.cluster.local:8080"
     }
@@ -48,6 +53,15 @@ resource "cloudflare_record" "hub" {
 resource "cloudflare_record" "k3s" {
   zone_id = var.cloudflare_zone_id
   name    = "k3s"
+  type    = "CNAME"
+  content = cloudflare_zero_trust_tunnel_cloudflared.edge.cname
+  proxied = true
+  ttl     = 1
+}
+
+resource "cloudflare_record" "admin" {
+  zone_id = var.cloudflare_zone_id
+  name    = "admin"
   type    = "CNAME"
   content = cloudflare_zero_trust_tunnel_cloudflared.edge.cname
   proxied = true

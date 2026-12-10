@@ -8,12 +8,14 @@ import (
 	"html/template"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -22,8 +24,306 @@ var (
 	startedAt  = time.Now()
 	reqCounter atomic.Uint64
 	pageTmpl   = template.Must(template.New("index").Parse(indexHTML))
+	adminTmpl  = template.Must(template.New("admin").Parse(adminHTML))
 	selfInfo   binaryInfo
 )
+
+type themePalette struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	ColorScheme string `json:"color_scheme"`
+	Bg          string `json:"bg"`
+	Fg          string `json:"fg"`
+	Heading     string `json:"heading"`
+	Muted       string `json:"muted"`
+	Subtle      string `json:"subtle"`
+	BodyList    string `json:"body_list"`
+	Link        string `json:"link"`
+	Border      string `json:"border"`
+	Divider     string `json:"divider"`
+	Trace       string `json:"trace"`
+}
+
+func (p themePalette) SwatchCSS() template.CSS {
+	return template.CSS(fmt.Sprintf("background:%s; box-shadow: inset -9px 0 0 %s;", p.Bg, p.Link))
+}
+
+type themeFont struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Stack string `json:"stack"`
+}
+
+func (f themeFont) FontCSS() template.CSS {
+	return template.CSS("font-family:" + f.Stack)
+}
+
+type themeAccent struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Color string `json:"color"`
+}
+
+func (a themeAccent) SwatchCSS() template.CSS {
+	if a.Color == "" {
+		return template.CSS("background:linear-gradient(135deg,#79c0ff,#5eead4);")
+	}
+	return template.CSS("background:" + a.Color + ";")
+}
+
+type themeState struct {
+	Palette   string `json:"palette"`
+	Font      string `json:"font"`
+	Accent    string `json:"accent"`
+	UpdatedAt string `json:"updated_at,omitempty"`
+	UpdatedBy string `json:"updated_by,omitempty"`
+}
+
+type resolvedTheme struct {
+	State       themeState
+	ColorScheme template.CSS
+	Bg          template.CSS
+	Fg          template.CSS
+	Heading     template.CSS
+	Muted       template.CSS
+	Subtle      template.CSS
+	BodyList    template.CSS
+	Link        template.CSS
+	Border      template.CSS
+	Divider     template.CSS
+	Trace       template.CSS
+	FontStack   template.CSS
+}
+
+var (
+	palettes = []themePalette{
+		{
+			ID:          "github-dark",
+			Label:       "GitHub Dark",
+			ColorScheme: "dark",
+			Bg:          "#0d1117",
+			Fg:          "#d0d7de",
+			Heading:     "#f0f6fc",
+			Muted:       "#9aa4b0",
+			Subtle:      "#8b949e",
+			BodyList:    "#b1bac4",
+			Link:        "#79c0ff",
+			Border:      "#262c36",
+			Divider:     "#21262d",
+			Trace:       "#e6edf3",
+		},
+		{
+			ID:          "slate-light",
+			Label:       "Slate Light",
+			ColorScheme: "light",
+			Bg:          "#f8f9fa",
+			Fg:          "#24292f",
+			Heading:     "#1f2328",
+			Muted:       "#57606a",
+			Subtle:      "#6e7781",
+			BodyList:    "#32383f",
+			Link:        "#0969da",
+			Border:      "#d0d7de",
+			Divider:     "#d8dee4",
+			Trace:       "#1f2328",
+		},
+		{
+			ID:          "nord",
+			Label:       "Nord",
+			ColorScheme: "dark",
+			Bg:          "#2e3440",
+			Fg:          "#d8dee9",
+			Heading:     "#eceff4",
+			Muted:       "#a5b1c2",
+			Subtle:      "#8899ad",
+			BodyList:    "#cfd6e2",
+			Link:        "#88c0d0",
+			Border:      "#434c5e",
+			Divider:     "#3b4252",
+			Trace:       "#eceff4",
+		},
+		{
+			ID:          "sepia",
+			Label:       "Sepia Paper",
+			ColorScheme: "light",
+			Bg:          "#f4ecd8",
+			Fg:          "#3b3026",
+			Heading:     "#1f1812",
+			Muted:       "#6b5a49",
+			Subtle:      "#7d6b59",
+			BodyList:    "#4a3c2f",
+			Link:        "#8c4a27",
+			Border:      "#d6c8ad",
+			Divider:     "#dfd3bc",
+			Trace:       "#2c2219",
+		},
+		{
+			ID:          "forest",
+			Label:       "Deep Forest",
+			ColorScheme: "dark",
+			Bg:          "#0c1411",
+			Fg:          "#d2e0d9",
+			Heading:     "#edf5f0",
+			Muted:       "#8fa89c",
+			Subtle:      "#748f82",
+			BodyList:    "#b5c9bf",
+			Link:        "#5eead4",
+			Border:      "#1f332b",
+			Divider:     "#182822",
+			Trace:       "#e2f0e8",
+		},
+	}
+
+	fonts = []themeFont{
+		{
+			ID:    "garamond",
+			Label: "Garamond (Default)",
+			Stack: `"EB Garamond", Garamond, "Adobe Garamond Pro", Georgia, "Times New Roman", serif`,
+		},
+		{
+			ID:    "georgia",
+			Label: "Georgia Serif",
+			Stack: `Georgia, Cambria, "Times New Roman", Times, serif`,
+		},
+		{
+			ID:    "sans",
+			Label: "System Sans",
+			Stack: `-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif`,
+		},
+		{
+			ID:    "mono",
+			Label: "Monospace",
+			Stack: `ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace`,
+		},
+	}
+
+	accents = []themeAccent{
+		{ID: "default", Label: "Palette Default", Color: ""},
+		{ID: "sky", Label: "Sky", Color: "#79c0ff"},
+		{ID: "emerald", Label: "Emerald", Color: "#3fb950"},
+		{ID: "amber", Label: "Amber", Color: "#d29922"},
+		{ID: "rose", Label: "Rose", Color: "#f778ba"},
+		{ID: "violet", Label: "Violet", Color: "#bc8cff"},
+	}
+)
+
+type themeStore struct {
+	mu    sync.RWMutex
+	state themeState
+}
+
+func newThemeStore() *themeStore {
+	return &themeStore{
+		state: defaultThemeState(),
+	}
+}
+
+func defaultThemeState() themeState {
+	return themeState{
+		Palette: "github-dark",
+		Font:    "garamond",
+		Accent:  "default",
+	}
+}
+
+func findPalette(id string) (themePalette, bool) {
+	for _, p := range palettes {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return palettes[0], false
+}
+
+func findFont(id string) (themeFont, bool) {
+	for _, f := range fonts {
+		if f.ID == id {
+			return f, true
+		}
+	}
+	return fonts[0], false
+}
+
+func findAccent(id string) (themeAccent, bool) {
+	for _, a := range accents {
+		if a.ID == id {
+			return a, true
+		}
+	}
+	return accents[0], false
+}
+
+func (s *themeStore) get() themeState {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.state
+}
+
+func (s *themeStore) resolve() resolvedTheme {
+	st := s.get()
+	p, _ := findPalette(st.Palette)
+	f, _ := findFont(st.Font)
+	a, _ := findAccent(st.Accent)
+	link := p.Link
+	if a.Color != "" {
+		link = a.Color
+	}
+	return resolvedTheme{
+		State:       st,
+		ColorScheme: template.CSS(p.ColorScheme),
+		Bg:          template.CSS(p.Bg),
+		Fg:          template.CSS(p.Fg),
+		Heading:     template.CSS(p.Heading),
+		Muted:       template.CSS(p.Muted),
+		Subtle:      template.CSS(p.Subtle),
+		BodyList:    template.CSS(p.BodyList),
+		Link:        template.CSS(link),
+		Border:      template.CSS(p.Border),
+		Divider:     template.CSS(p.Divider),
+		Trace:       template.CSS(p.Trace),
+		FontStack:   template.CSS(f.Stack),
+	}
+}
+
+func (s *themeStore) update(paletteID, fontID, accentID, actor string) (themeState, error) {
+	if _, ok := findPalette(paletteID); !ok {
+		return themeState{}, fmt.Errorf("invalid palette %q", paletteID)
+	}
+	if _, ok := findFont(fontID); !ok {
+		return themeState{}, fmt.Errorf("invalid font %q", fontID)
+	}
+	if _, ok := findAccent(accentID); !ok {
+		return themeState{}, fmt.Errorf("invalid accent %q", accentID)
+	}
+	if actor == "" {
+		actor = "admin"
+	}
+
+	next := themeState{
+		Palette:   paletteID,
+		Font:      fontID,
+		Accent:    accentID,
+		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+		UpdatedBy: actor,
+	}
+	s.mu.Lock()
+	s.state = next
+	s.mu.Unlock()
+	return next, nil
+}
+
+func (s *themeStore) reset(actor string) themeState {
+	if actor == "" {
+		actor = "admin"
+	}
+	next := defaultThemeState()
+	next.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	next.UpdatedBy = actor
+	s.mu.Lock()
+	s.state = next
+	s.mu.Unlock()
+	return next
+}
 
 type binaryInfo struct {
 	Path        string `json:"path"`
@@ -79,6 +379,24 @@ type metaPayload struct {
 	Pod     podIdentity  `json:"pod"`
 	Runtime runtimeStats `json:"runtime"`
 	Binary  binaryInfo   `json:"binary"`
+	Theme   themeState   `json:"theme"`
+}
+
+type hubPageData struct {
+	metaPayload
+	Resolved resolvedTheme
+}
+
+type adminPageData struct {
+	Pod      podIdentity
+	Trace    requestTrace
+	User     string
+	Saved    bool
+	Reset    bool
+	Resolved resolvedTheme
+	Palettes []themePalette
+	Fonts    []themeFont
+	Accents  []themeAccent
 }
 
 func envOr(key, fallback string) string {
@@ -104,6 +422,27 @@ func formatGoVersion(v string) string {
 		return "go " + strings.TrimPrefix(v, "go")
 	}
 	return v
+}
+
+func isAdminHost(r *http.Request) bool {
+	host := strings.TrimSpace(r.Host)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	return strings.HasPrefix(host, "admin.")
+}
+
+func accessActor(r *http.Request) string {
+	if email := strings.TrimSpace(r.Header.Get("Cf-Access-Authenticated-User-Email")); email != "" {
+		return email
+	}
+	return "admin"
+}
+
+func wantsJSON(r *http.Request) bool {
+	return strings.Contains(r.Header.Get("Accept"), "application/json") ||
+		strings.HasPrefix(r.Header.Get("Content-Type"), "application/json")
 }
 
 func inspectSelf() binaryInfo {
@@ -225,7 +564,7 @@ func parseRequestTrace(r *http.Request) requestTrace {
 	}
 }
 
-func collectMeta(r *http.Request, countReq bool) metaPayload {
+func collectMeta(r *http.Request, countReq bool, themes *themeStore) metaPayload {
 	var reqs uint64
 	if countReq {
 		reqs = reqCounter.Add(1)
@@ -258,12 +597,11 @@ func collectMeta(r *http.Request, countReq bool) metaPayload {
 			CgroupMemory:   readCgroupMemory(),
 		},
 		Binary: selfInfo,
+		Theme:  themes.get(),
 	}
 }
 
-func main() {
-	selfInfo = inspectSelf()
-	addr := envOr("LISTEN_ADDR", ":8080")
+func buildHandler(themes *themeStore) http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -271,15 +609,129 @@ func main() {
 			http.NotFound(w, r)
 			return
 		}
-		data := collectMeta(r, true)
+		if isAdminHost(r) {
+			meta := collectMeta(r, false, themes)
+			data := adminPageData{
+				Pod:      meta.Pod,
+				Trace:    meta.Trace,
+				User:     accessActor(r),
+				Saved:    r.URL.Query().Get("saved") == "1",
+				Reset:    r.URL.Query().Get("reset") == "1",
+				Resolved: themes.resolve(),
+				Palettes: palettes,
+				Fonts:    fonts,
+				Accents:  accents,
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			if err := adminTmpl.Execute(w, data); err != nil {
+				log.Printf("admin template render error: %v", err)
+			}
+			return
+		}
+
+		meta := collectMeta(r, true, themes)
+		data := hubPageData{
+			metaPayload: meta,
+			Resolved:    themes.resolve(),
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
 		if err := pageTmpl.Execute(w, data); err != nil {
 			log.Printf("template render error: %v", err)
 		}
 	})
 
+	mux.HandleFunc("/theme", func(w http.ResponseWriter, r *http.Request) {
+		if !isAdminHost(r) {
+			http.Error(w, "forbidden: admin host required", http.StatusForbidden)
+			return
+		}
+
+		switch r.Method {
+		case http.MethodGet:
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"theme":    themes.get(),
+				"palettes": palettes,
+				"fonts":    fonts,
+				"accents":  accents,
+			})
+		case http.MethodPost:
+			var paletteID, fontID, accentID string
+			if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+				var req struct {
+					Palette string `json:"palette"`
+					Font    string `json:"font"`
+					Accent  string `json:"accent"`
+				}
+				if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+					http.Error(w, "invalid json body", http.StatusBadRequest)
+					return
+				}
+				paletteID, fontID, accentID = req.Palette, req.Font, req.Accent
+			} else {
+				if err := r.ParseForm(); err != nil {
+					http.Error(w, "invalid form body", http.StatusBadRequest)
+					return
+				}
+				paletteID = r.FormValue("palette")
+				fontID = r.FormValue("font")
+				accentID = r.FormValue("accent")
+			}
+
+			cur := themes.get()
+			if paletteID == "" {
+				paletteID = cur.Palette
+			}
+			if fontID == "" {
+				fontID = cur.Font
+			}
+			if accentID == "" {
+				accentID = cur.Accent
+			}
+
+			updated, err := themes.update(paletteID, fontID, accentID, accessActor(r))
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			log.Printf("theme updated by %s: palette=%s font=%s accent=%s", updated.UpdatedBy, updated.Palette, updated.Font, updated.Accent)
+
+			if wantsJSON(r) {
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				_ = json.NewEncoder(w).Encode(updated)
+				return
+			}
+			http.Redirect(w, r, "/?saved=1", http.StatusSeeOther)
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+
+	mux.HandleFunc("/theme/reset", func(w http.ResponseWriter, r *http.Request) {
+		if !isAdminHost(r) {
+			http.Error(w, "forbidden: admin host required", http.StatusForbidden)
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		updated := themes.reset(accessActor(r))
+		log.Printf("theme reset to defaults by %s", updated.UpdatedBy)
+
+		if wantsJSON(r) {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_ = json.NewEncoder(w).Encode(updated)
+			return
+		}
+		http.Redirect(w, r, "/?reset=1", http.StatusSeeOther)
+	})
+
 	mux.HandleFunc("/meta", func(w http.ResponseWriter, r *http.Request) {
-		data := collectMeta(r, false)
+		data := collectMeta(r, false, themes)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
@@ -318,9 +770,17 @@ func main() {
 		}
 	})
 
+	return mux
+}
+
+func main() {
+	selfInfo = inspectSelf()
+	themes := newThemeStore()
+	addr := envOr("LISTEN_ADDR", ":8080")
+
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           mux,
+		Handler:           buildHandler(themes),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	log.Printf("hub listening on %s (bin=%s size=%s sha256=%s)", addr, selfInfo.Path, selfInfo.SizeHuman, selfInfo.SHA256Short)
@@ -334,32 +794,45 @@ const indexHTML = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>edge-k3s | jordan lenchitz</title>
   <style>
-    :root { color-scheme: dark; }
+    :root {
+      color-scheme: {{.Resolved.ColorScheme}};
+      --bg: {{.Resolved.Bg}};
+      --fg: {{.Resolved.Fg}};
+      --heading: {{.Resolved.Heading}};
+      --muted: {{.Resolved.Muted}};
+      --subtle: {{.Resolved.Subtle}};
+      --body-list: {{.Resolved.BodyList}};
+      --link: {{.Resolved.Link}};
+      --border: {{.Resolved.Border}};
+      --divider: {{.Resolved.Divider}};
+      --trace: {{.Resolved.Trace}};
+      --font: {{.Resolved.FontStack}};
+    }
     body {
       margin: 0;
       padding: 2.75rem 1.25rem 3.5rem;
-      font-family: "EB Garamond", Garamond, "Adobe Garamond Pro", Georgia, "Times New Roman", serif;
-      background: #0d1117;
-      color: #d0d7de;
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--fg);
       line-height: 1.65;
       font-size: 1.08rem;
     }
     main { max-width: 660px; margin: 0 auto; }
-    h1 { font-size: 1.65rem; font-weight: 500; color: #f0f6fc; margin: 0 0 0.4rem; }
+    h1 { font-size: 1.65rem; font-weight: 500; color: var(--heading); margin: 0 0 0.4rem; }
     h2 {
       font-size: 1.15rem;
       font-weight: 500;
-      color: #9aa4b0;
+      color: var(--muted);
       margin: 1.8rem 0 0.55rem;
     }
-    p { margin: 0 0 1.25rem; color: #9aa4b0; }
+    p { margin: 0 0 1.25rem; color: var(--muted); }
     ul { list-style: none; padding: 0; margin: 0 0 1.5rem; }
     li { margin: 0.4rem 0; }
-    a { color: #79c0ff; text-decoration: none; }
+    a { color: var(--link); text-decoration: none; }
     a:hover { text-decoration: underline; }
-    .desc { color: #8b949e; }
+    .desc { color: var(--subtle); }
     .panel {
-      border-left: 2px solid #262c36;
+      border-left: 2px solid var(--border);
       padding: 0.25rem 0 0.25rem 1rem;
       margin-bottom: 1.1rem;
       overflow-x: auto;
@@ -367,7 +840,7 @@ const indexHTML = `<!doctype html>
     .trace {
       margin: 0;
       font-family: inherit;
-      color: #e6edf3;
+      color: var(--trace);
       font-size: 1rem;
       white-space: pre-wrap;
       word-break: break-word;
@@ -375,22 +848,22 @@ const indexHTML = `<!doctype html>
     .sub {
       margin-top: 0.45rem;
       font-size: 0.94rem;
-      color: #8b949e;
+      color: var(--subtle);
     }
-    .sub span { color: #d0d7de; }
+    .sub span { color: var(--fg); }
     .kv {
       display: grid;
       grid-template-columns: minmax(115px, 150px) 1fr;
       gap: 0.28rem 0.75rem;
       font-size: 0.98rem;
     }
-    .k { color: #8b949e; }
-    .v { color: #d0d7de; word-break: break-word; }
+    .k { color: var(--subtle); }
+    .v { color: var(--fg); word-break: break-word; }
     .bullets {
       list-style: disc;
       padding-left: 1.25rem;
       margin: 0;
-      color: #b1bac4;
+      color: var(--body-list);
       font-size: 1rem;
     }
     .bullets li { margin: 0.3rem 0; }
@@ -398,14 +871,14 @@ const indexHTML = `<!doctype html>
       list-style: circle;
       padding-left: 1.25rem;
       margin: 0.2rem 0 0.35rem;
-      color: #9aa4b0;
+      color: var(--muted);
     }
     .footer {
       margin-top: 1.75rem;
       padding-top: 0.9rem;
-      border-top: 1px solid #21262d;
+      border-top: 1px solid var(--divider);
       font-size: 0.92rem;
-      color: #8b949e;
+      color: var(--subtle);
       display: flex;
       justify-content: space-between;
       flex-wrap: wrap;
@@ -474,5 +947,222 @@ const indexHTML = `<!doctype html>
       <span><a href="/meta">/meta</a> · <a href="/healthz">/healthz</a></span>
     </div>
   </main>
+</body>
+</html>`
+
+const adminHTML = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>admin | edge-k3s</title>
+  <style>
+    :root {
+      color-scheme: {{.Resolved.ColorScheme}};
+      --bg: {{.Resolved.Bg}};
+      --fg: {{.Resolved.Fg}};
+      --heading: {{.Resolved.Heading}};
+      --muted: {{.Resolved.Muted}};
+      --subtle: {{.Resolved.Subtle}};
+      --link: {{.Resolved.Link}};
+      --border: {{.Resolved.Border}};
+      --divider: {{.Resolved.Divider}};
+      --font: {{.Resolved.FontStack}};
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 2.5rem 1.25rem 3.5rem;
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.6;
+      font-size: 1.05rem;
+    }
+    main { max-width: 680px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.4rem; }
+    h1 { font-size: 1.6rem; font-weight: 500; color: var(--heading); margin: 0; }
+    h2 { font-size: 1.08rem; font-weight: 500; color: var(--muted); margin: 1.5rem 0 0.65rem; }
+    p { margin: 0 0 1.1rem; color: var(--muted); }
+    a { color: var(--link); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .badge {
+      font-size: 0.85rem;
+      color: var(--subtle);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 0.15rem 0.65rem;
+    }
+    .notice {
+      border-left: 3px solid var(--link);
+      padding: 0.45rem 0.9rem;
+      margin: 0.9rem 0 1.2rem;
+      color: var(--heading);
+      font-size: 0.96rem;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+      gap: 0.65rem;
+    }
+    .opt {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      padding: 0.6rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+    .opt:has(input:checked) {
+      border-color: var(--link);
+      box-shadow: inset 0 0 0 1px var(--link);
+    }
+    .opt input { margin: 0; accent-color: var(--link); }
+    .swatch {
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      border: 1px solid rgba(128,128,128,0.45);
+      flex-shrink: 0;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-top: 1.5rem;
+      align-items: center;
+    }
+    button {
+      font-family: inherit;
+      font-size: 0.98rem;
+      padding: 0.5rem 1.1rem;
+      border-radius: 6px;
+      border: 1px solid var(--link);
+      background: var(--link);
+      color: var(--bg);
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button.secondary {
+      background: transparent;
+      color: var(--fg);
+      border-color: var(--border);
+      font-weight: 500;
+    }
+    button:hover { opacity: 0.9; }
+    .preview {
+      margin-top: 1.4rem;
+      padding: 1rem 1.15rem;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--link);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--font);
+    }
+    .preview h3 { margin: 0 0 0.25rem; font-weight: 500; color: var(--heading); font-size: 1.2rem; }
+    .preview p { margin: 0 0 0.45rem; font-size: 0.96rem; color: var(--muted); }
+    .footer {
+      margin-top: 2rem;
+      padding-top: 0.9rem;
+      border-top: 1px solid var(--divider);
+      font-size: 0.9rem;
+      color: var(--subtle);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>edge-k3s admin</h1>
+      <span class="badge">{{.User}}</span>
+    </header>
+    <p>live theme controls for <a href="https://edge.jordan-lenchitz.org" target="_blank" rel="noopener">edge.jordan-lenchitz.org</a> and <a href="https://k3s.jordan-lenchitz.org" target="_blank" rel="noopener">k3s.jordan-lenchitz.org</a>. changes apply immediately in memory on pod {{.Pod.Name}}.</p>
+
+    {{if .Saved}}<div class="notice">Theme saved and live on the hub.</div>{{end}}
+    {{if .Reset}}<div class="notice">Theme reset to default (GitHub Dark + Garamond).</div>{{end}}
+
+    <form method="post" action="/theme" id="theme-form">
+      <h2>color palette</h2>
+      <div class="grid">
+        {{range .Palettes}}
+        <label class="opt">
+          <input type="radio" name="palette" value="{{.ID}}" data-bg="{{.Bg}}" data-fg="{{.Fg}}" data-heading="{{.Heading}}" data-muted="{{.Muted}}" data-link="{{.Link}}" data-border="{{.Border}}" {{if eq $.Resolved.State.Palette .ID}}checked{{end}}>
+          <span class="swatch" style="{{.SwatchCSS}}"></span>
+          <span>{{.Label}}</span>
+        </label>
+        {{end}}
+      </div>
+
+      <h2>font family</h2>
+      <div class="grid">
+        {{range .Fonts}}
+        <label class="opt" style="{{.FontCSS}}">
+          <input type="radio" name="font" value="{{.ID}}" data-stack="{{.Stack}}" {{if eq $.Resolved.State.Font .ID}}checked{{end}}>
+          <span>{{.Label}}</span>
+        </label>
+        {{end}}
+      </div>
+
+      <h2>link / accent color</h2>
+      <div class="grid">
+        {{range .Accents}}
+        <label class="opt">
+          <input type="radio" name="accent" value="{{.ID}}" data-color="{{.Color}}" {{if eq $.Resolved.State.Accent .ID}}checked{{end}}>
+          <span class="swatch" style="{{.SwatchCSS}}"></span>
+          <span>{{.Label}}</span>
+        </label>
+        {{end}}
+      </div>
+
+      <div class="preview" id="preview">
+        <h3>edge-k3s live preview</h3>
+        <p>served from a single gcp always-free e2-micro vm running k3s, flux gitops, and a zero-port cloudflare tunnel.</p>
+        <a href="https://edge.jordan-lenchitz.org" target="_blank" rel="noopener">open live hub &rarr;</a>
+      </div>
+
+      <div class="actions">
+        <button type="submit">Apply to Live Hub</button>
+      </div>
+    </form>
+
+    <form method="post" action="/theme/reset" style="margin-top:0.65rem;">
+      <button type="submit" class="secondary">Reset to Default</button>
+    </form>
+
+    <div class="footer">
+      <span>{{if .Resolved.State.UpdatedAt}}last updated {{.Resolved.State.UpdatedAt}} by {{.Resolved.State.UpdatedBy}}{{else}}using default theme{{end}}</span>
+      <span><a href="/theme">/theme</a> · <a href="/meta">/meta</a> · <a href="/healthz">/healthz</a></span>
+    </div>
+  </main>
+  <script>
+    (function() {
+      var form = document.getElementById('theme-form');
+      var preview = document.getElementById('preview');
+      function updatePreview() {
+        var p = form.querySelector('input[name="palette"]:checked');
+        var f = form.querySelector('input[name="font"]:checked');
+        var a = form.querySelector('input[name="accent"]:checked');
+        if (!p || !f || !a) return;
+        var link = a.dataset.color || p.dataset.link;
+        preview.style.background = p.dataset.bg;
+        preview.style.color = p.dataset.fg;
+        preview.style.borderColor = p.dataset.border;
+        preview.style.borderLeftColor = link;
+        preview.style.fontFamily = f.dataset.stack;
+        preview.querySelector('h3').style.color = p.dataset.heading;
+        preview.querySelector('p').style.color = p.dataset.muted;
+        preview.querySelector('a').style.color = link;
+      }
+      form.addEventListener('change', updatePreview);
+      updatePreview();
+    })();
+  </script>
 </body>
 </html>`
