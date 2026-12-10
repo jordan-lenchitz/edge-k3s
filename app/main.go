@@ -1216,6 +1216,13 @@ const adminHTML = `<!doctype html>
     p { margin: 0 0 1.1rem; color: var(--muted); }
     a { color: var(--link); text-decoration: none; }
     a:hover { text-decoration: underline; }
+    .header-meta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+      font-size: 0.88rem;
+    }
     .badge {
       font-size: 0.85rem;
       color: var(--subtle);
@@ -1311,7 +1318,11 @@ const adminHTML = `<!doctype html>
   <main>
     <header>
       <h1>edge-k3s admin</h1>
-      <span class="badge">{{.User}}{{if .JWTVerified}} · jwt verified{{end}}</span>
+      <div class="header-meta">
+        <span class="badge">{{.User}}{{if .JWTVerified}} · jwt verified{{end}}</span>
+        <a href="/.well-known/cloudflare-access-protected-resource/" target="_blank" rel="noopener">.well-known</a>
+        <a href="/cdn-cgi/access/logout">log out</a>
+      </div>
     </header>
     <p>live theme controls for <a href="https://edge.jordan-lenchitz.org" target="_blank" rel="noopener">edge.jordan-lenchitz.org</a> and <a href="https://k3s.jordan-lenchitz.org" target="_blank" rel="noopener">k3s.jordan-lenchitz.org</a>. changes apply immediately in memory on pod {{.Pod.Name}}.</p>
 
