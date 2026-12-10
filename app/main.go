@@ -1,13 +1,18 @@
 package main
 
 import (
+	"crypto"
+	"crypto/rsa"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
 	"log"
+	"math/big"
 	"net"
 	"net/http"
 	"os"
@@ -388,15 +393,217 @@ type hubPageData struct {
 }
 
 type adminPageData struct {
-	Pod      podIdentity
-	Trace    requestTrace
-	User     string
-	Saved    bool
-	Reset    bool
-	Resolved resolvedTheme
-	Palettes []themePalette
-	Fonts    []themeFont
-	Accents  []themeAccent
+	Pod         podIdentity
+	Trace       requestTrace
+	User        string
+	JWTVerified bool
+	Saved       bool
+	Reset       bool
+	Resolved    resolvedTheme
+	Palettes    []themePalette
+	Fonts       []themeFont
+	Accents     []themeAccent
+}
+
+type cfAccessVerifier struct {
+	issuer   string
+	jwksURL  string
+	audience string
+	client   *http.Client
+
+	mu        sync.RWMutex
+	keys      map[string]*rsa.PublicKey
+	fetchedAt time.Time
+}
+
+func newCFAccessVerifier(teamDomain, aud string) *cfAccessVerifier {
+	teamDomain = strings.TrimSpace(teamDomain)
+	teamDomain = strings.TrimPrefix(teamDomain, "https://")
+	teamDomain = strings.TrimPrefix(teamDomain, "http://")
+	teamDomain = strings.TrimSuffix(teamDomain, "/")
+	aud = strings.TrimSpace(aud)
+	if teamDomain == "" || aud == "" {
+		return nil
+	}
+	issuer := "https://" + teamDomain
+	return &cfAccessVerifier{
+		issuer:   issuer,
+		jwksURL:  issuer + "/cdn-cgi/access/certs",
+		audience: aud,
+		client:   &http.Client{Timeout: 5 * time.Second},
+		keys:     make(map[string]*rsa.PublicKey),
+	}
+}
+
+func (v *cfAccessVerifier) fetchKeys(force bool) error {
+	v.mu.RLock()
+	fresh := !force && len(v.keys) > 0 && time.Since(v.fetchedAt) < time.Hour
+	recentlyFetched := force && time.Since(v.fetchedAt) < 15*time.Second
+	v.mu.RUnlock()
+	if fresh || recentlyFetched {
+		return nil
+	}
+
+	resp, err := v.client.Get(v.jwksURL)
+	if err != nil {
+		return fmt.Errorf("fetch jwks: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("jwks status %d", resp.StatusCode)
+	}
+
+	var body struct {
+		Keys []struct {
+			Kid string `json:"kid"`
+			Kty string `json:"kty"`
+			N   string `json:"n"`
+			E   string `json:"e"`
+		} `json:"keys"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
+		return fmt.Errorf("decode jwks: %w", err)
+	}
+
+	parsed := make(map[string]*rsa.PublicKey, len(body.Keys))
+	for _, k := range body.Keys {
+		if k.Kty != "RSA" || k.Kid == "" || k.N == "" || k.E == "" {
+			continue
+		}
+		nb, err := base64.RawURLEncoding.DecodeString(k.N)
+		if err != nil {
+			continue
+		}
+		eb, err := base64.RawURLEncoding.DecodeString(k.E)
+		if err != nil {
+			continue
+		}
+		eVal := 0
+		for _, b := range eb {
+			eVal = (eVal << 8) | int(b)
+		}
+		if eVal <= 0 {
+			continue
+		}
+		parsed[k.Kid] = &rsa.PublicKey{
+			N: new(big.Int).SetBytes(nb),
+			E: eVal,
+		}
+	}
+	if len(parsed) == 0 {
+		return errors.New("no valid RSA keys in jwks")
+	}
+
+	v.mu.Lock()
+	v.keys = parsed
+	v.fetchedAt = time.Now()
+	v.mu.Unlock()
+	return nil
+}
+
+func (v *cfAccessVerifier) getKey(kid string) (*rsa.PublicKey, error) {
+	if err := v.fetchKeys(false); err != nil {
+		return nil, err
+	}
+	v.mu.RLock()
+	pub := v.keys[kid]
+	v.mu.RUnlock()
+	if pub != nil {
+		return pub, nil
+	}
+	// Unknown kid: force refresh once in case Cloudflare rotated keys
+	if err := v.fetchKeys(true); err != nil {
+		return nil, err
+	}
+	v.mu.RLock()
+	pub = v.keys[kid]
+	v.mu.RUnlock()
+	if pub == nil {
+		return nil, fmt.Errorf("unknown jwk kid %q", kid)
+	}
+	return pub, nil
+}
+
+func (v *cfAccessVerifier) verifyRequest(r *http.Request) (string, error) {
+	raw := strings.TrimSpace(r.Header.Get("Cf-Access-Jwt-Assertion"))
+	if raw == "" {
+		return "", errors.New("missing Cf-Access-Jwt-Assertion header")
+	}
+	parts := strings.Split(raw, ".")
+	if len(parts) != 3 {
+		return "", errors.New("malformed jwt")
+	}
+
+	hdrBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return "", fmt.Errorf("decode jwt header: %w", err)
+	}
+	var hdr struct {
+		Alg string `json:"alg"`
+		Kid string `json:"kid"`
+	}
+	if err := json.Unmarshal(hdrBytes, &hdr); err != nil {
+		return "", fmt.Errorf("parse jwt header: %w", err)
+	}
+	if hdr.Alg != "RS256" || hdr.Kid == "" {
+		return "", fmt.Errorf("unsupported jwt alg=%q kid=%q", hdr.Alg, hdr.Kid)
+	}
+
+	pub, err := v.getKey(hdr.Kid)
+	if err != nil {
+		return "", err
+	}
+
+	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return "", fmt.Errorf("decode jwt signature: %w", err)
+	}
+	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	if err := rsa.VerifyPKCS1v15(pub, crypto.SHA256, digest[:], sig); err != nil {
+		return "", errors.New("invalid jwt signature")
+	}
+
+	claimsBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return "", fmt.Errorf("decode jwt claims: %w", err)
+	}
+	var claims struct {
+		Aud   []string `json:"aud"`
+		Email string   `json:"email"`
+		Exp   int64    `json:"exp"`
+		Nbf   int64    `json:"nbf"`
+		Iss   string   `json:"iss"`
+	}
+	if err := json.Unmarshal(claimsBytes, &claims); err != nil {
+		return "", fmt.Errorf("parse jwt claims: %w", err)
+	}
+
+	now := time.Now().Unix()
+	const leeway = 60
+	if claims.Exp == 0 || now > claims.Exp+leeway {
+		return "", errors.New("jwt expired")
+	}
+	if claims.Nbf != 0 && now+leeway < claims.Nbf {
+		return "", errors.New("jwt not yet valid")
+	}
+	if strings.TrimSuffix(claims.Iss, "/") != v.issuer {
+		return "", fmt.Errorf("invalid jwt issuer %q", claims.Iss)
+	}
+	audOK := false
+	for _, a := range claims.Aud {
+		if a == v.audience {
+			audOK = true
+			break
+		}
+	}
+	if !audOK {
+		return "", errors.New("jwt audience mismatch")
+	}
+
+	if claims.Email != "" {
+		return claims.Email, nil
+	}
+	return accessActor(r), nil
 }
 
 func envOr(key, fallback string) string {
@@ -601,8 +808,25 @@ func collectMeta(r *http.Request, countReq bool, themes *themeStore) metaPayload
 	}
 }
 
-func buildHandler(themes *themeStore) http.Handler {
+func buildHandler(themes *themeStore, verifier *cfAccessVerifier) http.Handler {
 	mux := http.NewServeMux()
+
+	authorizeAdmin := func(w http.ResponseWriter, r *http.Request) (string, bool, bool) {
+		if !isAdminHost(r) {
+			http.Error(w, "forbidden: admin host required", http.StatusForbidden)
+			return "", false, false
+		}
+		if verifier == nil {
+			return accessActor(r), false, true
+		}
+		email, err := verifier.verifyRequest(r)
+		if err != nil {
+			log.Printf("admin jwt verification failed (%s %s): %v", r.Method, r.URL.Path, err)
+			http.Error(w, "unauthorized: valid cloudflare access jwt required", http.StatusUnauthorized)
+			return "", false, false
+		}
+		return email, true, true
+	}
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
@@ -610,17 +834,22 @@ func buildHandler(themes *themeStore) http.Handler {
 			return
 		}
 		if isAdminHost(r) {
+			user, verified, ok := authorizeAdmin(w, r)
+			if !ok {
+				return
+			}
 			meta := collectMeta(r, false, themes)
 			data := adminPageData{
-				Pod:      meta.Pod,
-				Trace:    meta.Trace,
-				User:     accessActor(r),
-				Saved:    r.URL.Query().Get("saved") == "1",
-				Reset:    r.URL.Query().Get("reset") == "1",
-				Resolved: themes.resolve(),
-				Palettes: palettes,
-				Fonts:    fonts,
-				Accents:  accents,
+				Pod:         meta.Pod,
+				Trace:       meta.Trace,
+				User:        user,
+				JWTVerified: verified,
+				Saved:       r.URL.Query().Get("saved") == "1",
+				Reset:       r.URL.Query().Get("reset") == "1",
+				Resolved:    themes.resolve(),
+				Palettes:    palettes,
+				Fonts:       fonts,
+				Accents:     accents,
 			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
@@ -643,8 +872,8 @@ func buildHandler(themes *themeStore) http.Handler {
 	})
 
 	mux.HandleFunc("/theme", func(w http.ResponseWriter, r *http.Request) {
-		if !isAdminHost(r) {
-			http.Error(w, "forbidden: admin host required", http.StatusForbidden)
+		actor, _, ok := authorizeAdmin(w, r)
+		if !ok {
 			return
 		}
 
@@ -692,7 +921,7 @@ func buildHandler(themes *themeStore) http.Handler {
 				accentID = cur.Accent
 			}
 
-			updated, err := themes.update(paletteID, fontID, accentID, accessActor(r))
+			updated, err := themes.update(paletteID, fontID, accentID, actor)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
@@ -711,15 +940,15 @@ func buildHandler(themes *themeStore) http.Handler {
 	})
 
 	mux.HandleFunc("/theme/reset", func(w http.ResponseWriter, r *http.Request) {
-		if !isAdminHost(r) {
-			http.Error(w, "forbidden: admin host required", http.StatusForbidden)
+		actor, _, ok := authorizeAdmin(w, r)
+		if !ok {
 			return
 		}
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		updated := themes.reset(accessActor(r))
+		updated := themes.reset(actor)
 		log.Printf("theme reset to defaults by %s", updated.UpdatedBy)
 
 		if wantsJSON(r) {
@@ -776,14 +1005,15 @@ func buildHandler(themes *themeStore) http.Handler {
 func main() {
 	selfInfo = inspectSelf()
 	themes := newThemeStore()
+	verifier := newCFAccessVerifier(os.Getenv("CF_ACCESS_TEAM_DOMAIN"), os.Getenv("CF_ACCESS_AUD"))
 	addr := envOr("LISTEN_ADDR", ":8080")
 
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           buildHandler(themes),
+		Handler:           buildHandler(themes, verifier),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-	log.Printf("hub listening on %s (bin=%s size=%s sha256=%s)", addr, selfInfo.Path, selfInfo.SizeHuman, selfInfo.SHA256Short)
+	log.Printf("hub listening on %s (bin=%s size=%s sha256=%s jwt_verify=%t)", addr, selfInfo.Path, selfInfo.SizeHuman, selfInfo.SHA256Short, verifier != nil)
 	log.Fatal(srv.ListenAndServe())
 }
 
@@ -935,8 +1165,8 @@ const indexHTML = `<!doctype html>
 
     <h2>links</h2>
     <ul>
-      <li><a href="https://resume.jordanlenchitz.org">resume.jordanlenchitz.org</a> <span class="desc">(resume)</span></li>
       <li><a href="https://status.jordan-lenchitz.org">status.jordan-lenchitz.org</a> <span class="desc">(gatus uptime)</span></li>
+      <li><a href="https://resume.jordanlenchitz.org">resume.jordanlenchitz.org</a> <span class="desc">(resume)</span></li>
       <li><a href="https://jordanlenchitz.fyi">jordanlenchitz.fyi</a> <span class="desc">(2d collatz tree)</span></li>
       <li><a href="https://jordanlenchitz.fyi/3D">jordanlenchitz.fyi/3D</a> <span class="desc">(3d collatz tree)</span></li>
       <li><a href="https://jordanlenchitz.xyz">jordanlenchitz.xyz</a> <span class="desc">(fun / chaos)</span></li>
@@ -1081,7 +1311,7 @@ const adminHTML = `<!doctype html>
   <main>
     <header>
       <h1>edge-k3s admin</h1>
-      <span class="badge">{{.User}}</span>
+      <span class="badge">{{.User}}{{if .JWTVerified}} · jwt verified{{end}}</span>
     </header>
     <p>live theme controls for <a href="https://edge.jordan-lenchitz.org" target="_blank" rel="noopener">edge.jordan-lenchitz.org</a> and <a href="https://k3s.jordan-lenchitz.org" target="_blank" rel="noopener">k3s.jordan-lenchitz.org</a>. changes apply immediately in memory on pod {{.Pod.Name}}.</p>
 

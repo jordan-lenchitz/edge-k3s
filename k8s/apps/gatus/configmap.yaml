@@ -9,8 +9,10 @@ data:
     storage:
       type: memory
     ui:
-      title: status | jordan lenchitz
-      header: edge-k3s status
+      title: jordan-lenchitz status
+      header: jordan-lenchitz k3s
+      dashboard-heading: jordan-lenchitz.org dashboard
+      dashboard-subheading: Showing the real-time health of jordan-lenchitz.org
       default-sort-by: group
     endpoints:
       - name: edge-k3s hub (healthz)

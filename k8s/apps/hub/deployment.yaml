@@ -43,6 +43,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            - name: CF_ACCESS_TEAM_DOMAIN
+              value: "silent-dust-1dc1.cloudflareaccess.com"
+            - name: CF_ACCESS_AUD
+              value: "b81749333b8b459b435486fee566d5a767a68d181819b7ff331facff9c1f15f9"
           ports:
             - name: http
               containerPort: 8080
