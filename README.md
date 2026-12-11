@@ -1,65 +1,63 @@
 # edge-k3s
 
-single-node k3s cluster on a gcp always-free e2-micro vm (1 gb ram, 30 gb hdd) for $0/month
+single-node k3s cluster running on a gcp always-free `e2-micro` (1 gb ram, 30 gb disk).
 
-## links
+## live
 
-- https://edge.jordan-lenchitz.org and https://k3s.jordan-lenchitz.org (hub page served from this cluster)
-- https://status.jordan-lenchitz.org (gatus uptime page)
-- https://resume.jordanlenchitz.org (resume)
-- https://jordanlenchitz.fyi and https://jordanlenchitz.fyi/3D (2d & 3d collatz tree visualizers)
-- https://jordanlenchitz.xyz (fun / chaos)
+- https://edge.jordan-lenchitz.org and https://k3s.jordan-lenchitz.org (hub)
+- https://status.jordan-lenchitz.org (gatus uptime)
 
-## layout
+## repo layout
 
-- infra/tofu: opentofu for the us-east1 e2-micro vm, firewall rules, and cloudflare tunnel + dns + access
-- clusters/edge: flux cd gitops entry point with sops + age decryption
-- k8s/infra: pod security standards, network policies, resource quotas, cloudflared, grafana alloy
-- k8s/apps: tiny go hub page and gatus
-- app: source and distroless dockerfile for the hub container
+- `infra/tofu`: opentofu config for the vm, firewall, and cloudflare tunnel/dns/access
+- `clusters/edge`: flux entry point (sops + age)
+- `k8s/infra`: pod security standards, network policies, quotas, cloudflared, grafana alloy
+- `k8s/apps`: hub deployment and gatus
+- `app`: go hub server + distroless dockerfile
 
-## the rules of 1 gb kubernetes
+## fitting k3s into 1 gb ram
 
-- flux cd trimmed to source and kustomize controllers (~80 mb, with `GOMEMLIMIT=64MiB`)
-- k3s installed with traefik, servicelb, metrics-server, local-storage, cloud-controller, and built-in helm-controller disabled (`GOMEMLIMIT=420MiB`)
-- cloudflared runs inside the cluster over an outbound tunnel straight to clusterip services
-- sops + age keeps encrypted secrets right in git and flux decrypts them in memory
-- 100% lz4 zram with `vm.swappiness=150` and `vm.page-cluster=0` (no HDD swapfile, avoiding 22-IOPS pd-standard freezes)
-- grafana alloy scrapes node + app metrics (~50 mb) and remote-writes to grafana cloud free tier
-- gcp always-free settings locked down in tofu: us-east1, pd-standard 30 gb, standard network tier (200 gb/mo free egress), ephemeral ip
+- k3s: `GOMEMLIMIT=420MiB`, built-in add-ons disabled
+- flux: source + kustomize only (`GOMEMLIMIT=64MiB`), scaled to 0 at idle
+- ingress: outbound `cloudflared` tunnel to clusterip, 0 public inbound ports
+- secrets: sops + age in git, decrypted by flux
+- swap: lz4 zram (`swappiness=150`, `page-cluster=0`), no disk swapfile
+- metrics: grafana alloy scraping node/app metrics to grafana cloud
+- gcp: always-free `e2-micro` (`us-east1`, 30 gb hdd, standard tier)
 
-## ram budget
+## rough memory usage
 
 - debian 12 + systemd: ~110 mb
 - k3s server (sqlite): ~280 mb
-- coredns + local-path: ~45 mb
-- flux cd: ~120 mb
+- coredns: ~40 mb
+- flux (when scaled up): ~120 mb
 - cloudflared: ~30 mb
 - grafana alloy: ~50 mb
 - hub + gatus: ~35 mb
 
-~300+ mb free headroom on a 1 gb box before zram kicks in
+leaves a few hundred mb of headroom at idle before zram is needed.
 
 ## bootstrap
 
-1. provision the vm and cloudflare tunnel
+1. provision the vm and cloudflare tunnel:
 
 ```bash
 cd infra/tofu
 cp terraform.tfvars.example terraform.tfvars
-# fill in project id, cloudflare account/zone ids, domain, email
+# set your project id, cloudflare account/zone ids, domain, email
 export CLOUDFLARE_API_TOKEN=...
 tofu init
 tofu apply
 ```
 
-2. grab kubeconfig over iap ssh
+2. pull kubeconfig over iap ssh:
 
 ```bash
-gcloud compute ssh edge-k3s --zone us-east1-b --tunnel-through-iap -- "sudo cat /etc/rancher/k3s/k3s.yaml" > kubeconfig
+gcloud compute ssh <vm-name> --zone <zone> --tunnel-through-iap -- \
+  "sudo cat /etc/rancher/k3s/k3s.yaml" > kubeconfig
 ```
 
-3. generate an age key for sops, put the public key in .sops.yaml, and load the private key into the cluster
+3. create an age key for sops, put the public key in `.sops.yaml`, and add the private key to the cluster:
 
 ```bash
 age-keygen -pq=false -o age.key
@@ -69,7 +67,7 @@ kubectl create secret generic sops-age \
   --from-file=age.agekey=age.key
 ```
 
-4. encrypt the cloudflared tunnel token (and grafana cloud creds when ready)
+4. encrypt the tunnel token (and grafana cloud creds if using monitoring):
 
 ```bash
 cp k8s/infra/cloudflared/secret.sops.yaml.example k8s/infra/cloudflared/secret.sops.yaml
@@ -77,29 +75,36 @@ cp k8s/infra/cloudflared/secret.sops.yaml.example k8s/infra/cloudflared/secret.s
 sops -e -i k8s/infra/cloudflared/secret.sops.yaml
 ```
 
-5. bootstrap flux
+5. bootstrap flux against your fork/clone:
 
 ```bash
 export GITHUB_TOKEN=...
 flux bootstrap github \
-  --owner=jordan-lenchitz \
-  --repository=edge-k3s \
+  --owner=<your-github-user> \
+  --repository=<your-repo> \
   --branch=main \
   --path=clusters/edge \
   --personal \
   --components=source-controller,kustomize-controller
 ```
 
-## on-demand flux
+## deploys & flux
 
-on a 0.25 vcpu `e2-micro` vm, keeping `source-controller` and `kustomize-controller` scaled to `0` at idle leaves plenty of headroom for `cloudflared`, `hub`, `gatus`, and `coredns`. whenever you push k8s manifest changes to `main` and want flux to reconcile, scale them up briefly and back down once applied:
+flux stays scaled to 0 at idle to save cpu on the e2-micro.
+
+for changes under `app/`, wait for the ghcr image build to finish and restart the hub deployment:
 
 ```bash
-# scale up to reconcile latest main
-gcloud compute ssh edge-k3s --zone us-east1-b --tunnel-through-iap -- \
+gcloud compute ssh <vm-name> --zone <zone> --tunnel-through-iap -- \
+  "sudo k3s kubectl -n apps rollout restart deploy/hub"
+```
+
+for manifest changes under `k8s/` or `clusters/`, scale flux up to reconcile and back down once applied:
+
+```bash
+gcloud compute ssh <vm-name> --zone <zone> --tunnel-through-iap -- \
   "sudo k3s kubectl -n flux-system scale deploy source-controller kustomize-controller --replicas=1"
 
-# scale back down once reconciled
-gcloud compute ssh edge-k3s --zone us-east1-b --tunnel-through-iap -- \
+gcloud compute ssh <vm-name> --zone <zone> --tunnel-through-iap -- \
   "sudo k3s kubectl -n flux-system scale deploy source-controller kustomize-controller --replicas=0"
 ```
