@@ -109,9 +109,12 @@ type adminPageData struct {
 	Resolved            resolvedTheme
 	Factor              factorSnapshot
 	AdminGoogleFontsURL template.URL
-	DarkPalettes        []themePalette
-	LightPalettes       []themePalette
-	Fonts               []themeFont
+	DarkPalettes         []themePalette
+	DarkRoygbivPalettes  []themePalette
+	LightPalettes        []themePalette
+	LightRoygbivPalettes []themePalette
+	HighContrastPalettes []themePalette
+	Fonts                []themeFont
 	Accents             []themeAccent
 	Widths              []themeOption
 	Scales              []themeOption
@@ -533,7 +536,10 @@ func buildHandler(themes *themeStore, factor *factorWorker, verifier *cfAccessVe
 	mux := http.NewServeMux()
 	adminFontsURL := allAdminGoogleFontsURL()
 	darkPalettes := palettesByGroup("dark")
+	darkRoygbivPalettes := palettesByGroup("dark-roygbiv")
 	lightPalettes := palettesByGroup("light")
+	lightRoygbivPalettes := palettesByGroup("light-roygbiv")
+	highContrastPalettes := palettesByGroup("high-contrast")
 
 	authorizeAdmin := func(w http.ResponseWriter, r *http.Request) (string, bool, bool) {
 		if !isAdminHost(r) {
@@ -573,9 +579,12 @@ func buildHandler(themes *themeStore, factor *factorWorker, verifier *cfAccessVe
 				Resolved:            themes.resolve(),
 				Factor:              meta.Factor,
 				AdminGoogleFontsURL: adminFontsURL,
-				DarkPalettes:        darkPalettes,
-				LightPalettes:       lightPalettes,
-				Fonts:               fonts,
+				DarkPalettes:         darkPalettes,
+				DarkRoygbivPalettes:  darkRoygbivPalettes,
+				LightPalettes:        lightPalettes,
+				LightRoygbivPalettes: lightRoygbivPalettes,
+				HighContrastPalettes: highContrastPalettes,
+				Fonts:                fonts,
 				Accents:             accents,
 				Widths:              widthOptions,
 				Scales:              scaleOptions,

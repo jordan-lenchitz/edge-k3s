@@ -684,9 +684,39 @@ const adminHTML = `<!doctype html>
         </label>
         {{end}}
       </div>
+      <div class="subhead">dark roygbiv</div>
+      <div class="grid">
+        {{range .DarkRoygbivPalettes}}
+        <label class="opt">
+          <input type="radio" name="palette" value="{{.ID}}" data-bg="{{.Bg}}" data-surface="{{.Surface}}" data-fg="{{.Fg}}" data-heading="{{.Heading}}" data-muted="{{.Muted}}" data-link="{{.Link}}" data-border="{{.Border}}" {{if eq $.Resolved.State.Palette .ID}}checked{{end}}>
+          <span class="swatch" style="{{.SwatchCSS}}"></span>
+          <span>{{.Label}}</span>
+        </label>
+        {{end}}
+      </div>
       <div class="subhead">light</div>
       <div class="grid">
         {{range .LightPalettes}}
+        <label class="opt">
+          <input type="radio" name="palette" value="{{.ID}}" data-bg="{{.Bg}}" data-surface="{{.Surface}}" data-fg="{{.Fg}}" data-heading="{{.Heading}}" data-muted="{{.Muted}}" data-link="{{.Link}}" data-border="{{.Border}}" {{if eq $.Resolved.State.Palette .ID}}checked{{end}}>
+          <span class="swatch" style="{{.SwatchCSS}}"></span>
+          <span>{{.Label}}</span>
+        </label>
+        {{end}}
+      </div>
+      <div class="subhead">light roygbiv</div>
+      <div class="grid">
+        {{range .LightRoygbivPalettes}}
+        <label class="opt">
+          <input type="radio" name="palette" value="{{.ID}}" data-bg="{{.Bg}}" data-surface="{{.Surface}}" data-fg="{{.Fg}}" data-heading="{{.Heading}}" data-muted="{{.Muted}}" data-link="{{.Link}}" data-border="{{.Border}}" {{if eq $.Resolved.State.Palette .ID}}checked{{end}}>
+          <span class="swatch" style="{{.SwatchCSS}}"></span>
+          <span>{{.Label}}</span>
+        </label>
+        {{end}}
+      </div>
+      <div class="subhead">high contrast (wcag aaa)</div>
+      <div class="grid">
+        {{range .HighContrastPalettes}}
         <label class="opt">
           <input type="radio" name="palette" value="{{.ID}}" data-bg="{{.Bg}}" data-surface="{{.Surface}}" data-fg="{{.Fg}}" data-heading="{{.Heading}}" data-muted="{{.Muted}}" data-link="{{.Link}}" data-border="{{.Border}}" {{if eq $.Resolved.State.Palette .ID}}checked{{end}}>
           <span class="swatch" style="{{.SwatchCSS}}"></span>

@@ -8,10 +8,12 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"math"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -357,5 +359,77 @@ func TestAdminJWTVerification(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "verified@jordan-lenchitz.org · jwt verified") {
 		t.Fatalf("expected verified email + jwt verified badge in admin HTML")
+	}
+}
+
+func hexLuminance(t *testing.T, hexStr string) float64 {
+	t.Helper()
+	s := strings.TrimPrefix(hexStr, "#")
+	if len(s) != 6 {
+		t.Fatalf("invalid hex color %q", hexStr)
+	}
+	v, err := strconv.ParseUint(s, 16, 32)
+	if err != nil {
+		t.Fatalf("parse hex %q: %v", hexStr, err)
+	}
+	lin := func(c uint64) float64 {
+		f := float64(c) / 255.0
+		if f <= 0.03928 {
+			return f / 12.92
+		}
+		return math.Pow((f+0.055)/1.055, 2.4)
+	}
+	r := lin((v >> 16) & 0xff)
+	g := lin((v >> 8) & 0xff)
+	b := lin(v & 0xff)
+	return 0.2126*r + 0.7152*g + 0.0722*b
+}
+
+func contrastRatio(t *testing.T, c1, c2 string) float64 {
+	t.Helper()
+	l1 := hexLuminance(t, c1)
+	l2 := hexLuminance(t, c2)
+	if l1 < l2 {
+		l1, l2 = l2, l1
+	}
+	return (l1 + 0.05) / (l2 + 0.05)
+}
+
+func TestPaletteWCAGContrast(t *testing.T) {
+	seen := make(map[string]bool)
+	for _, p := range palettes {
+		if seen[p.ID] {
+			t.Fatalf("duplicate palette ID %q", p.ID)
+		}
+		seen[p.ID] = true
+
+		check := func(name, fg, bg string, min float64) {
+			t.Helper()
+			if r := contrastRatio(t, fg, bg); r < min {
+				t.Errorf("palette %q (%s): %s (%s) on %s contrast = %.2f:1, want >= %.1f:1",
+					p.ID, p.Group, name, fg, bg, r, min)
+			}
+		}
+
+		// WCAG AAA (7:1) for all primary text on Bg and Surface
+		check("Fg/Bg", p.Fg, p.Bg, 7.0)
+		check("Heading/Bg", p.Heading, p.Bg, 7.0)
+		check("BodyList/Bg", p.BodyList, p.Bg, 7.0)
+		check("Trace/Bg", p.Trace, p.Bg, 7.0)
+		check("Fg/Surface", p.Fg, p.Surface, 7.0)
+
+		// WCAG AA (4.5:1) for secondary text and links
+		check("Muted/Bg", p.Muted, p.Bg, 4.5)
+		check("Subtle/Bg", p.Subtle, p.Bg, 4.5)
+		linkMin := 4.5
+		if p.Group == "dark-roygbiv" || p.Group == "light-roygbiv" {
+			linkMin = 7.0
+		}
+		if p.Group == "high-contrast" {
+			check("Fg/Bg (HC)", p.Fg, p.Bg, 15.0)
+			check("Muted/Bg (HC)", p.Muted, p.Bg, 10.0)
+			linkMin = 9.0
+		}
+		check("Link/Bg", p.Link, p.Bg, linkMin)
 	}
 }
