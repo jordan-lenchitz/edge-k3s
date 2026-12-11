@@ -46,6 +46,9 @@ cd infra/tofu
 cp terraform.tfvars.example terraform.tfvars
 # set your project id, cloudflare account/zone ids, domain, email
 export CLOUDFLARE_API_TOKEN=...
+gcloud auth login
+gcloud auth application-default login
+gcloud config set project <your-project-id>
 tofu init
 tofu apply
 ```

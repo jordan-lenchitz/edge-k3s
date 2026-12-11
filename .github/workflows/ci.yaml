@@ -55,4 +55,5 @@ jobs:
           scan-type: config
           scan-ref: .
           severity: HIGH,CRITICAL
-          exit-code: "0"
+          trivyignores: .trivyignore.yaml
+          exit-code: "1"

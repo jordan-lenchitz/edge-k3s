@@ -1,0 +1,21 @@
+misconfigurations:
+  - id: KSV-0041
+    paths:
+      - clusters/edge/flux-system/gotk-components.yaml
+    statement: Upstream Flux CD bootstrap RBAC requires secret access for SOPS and git credentials
+  - id: KSV-0046
+    paths:
+      - clusters/edge/flux-system/gotk-components.yaml
+    statement: Upstream Flux CD bootstrap RBAC requires wildcard verbs on its own *.toolkit.fluxcd.io CRDs
+  - id: GCP-0031
+    paths:
+      - infra/tofu/main.tf
+    statement: Ephemeral public IP is required for always-free outbound egress without Cloud NAT; VPC firewall denies all public ingress
+  - id: KSV-0109
+    paths:
+      - k8s/infra/monitoring/configmap.yaml
+    statement: False positive on Alloy config syntax 'password = sys.env("GRAFANA_CLOUD_API_KEY")'; actual secret is in SOPS-encrypted Secret
+  - id: KSV-0121
+    paths:
+      - k8s/infra/monitoring/deployment.yaml
+    statement: Read-only /proc and /sys hostPath mounts are required for Alloy's built-in unix node exporter
