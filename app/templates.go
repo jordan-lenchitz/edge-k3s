@@ -216,10 +216,10 @@ const indexHTML = `<!doctype html>
   <section id="factor-section">
     <h2>live semiprime factorization</h2>
     <div class="panel">
-      <div class="factor-num" id="factor-n">{{if .Factor.N}}{{formatCommas .Factor.N}}{{else}}generating semiprime...{{end}}</div>
+      <div class="factor-num" id="factor-n">{{if .Factor.N}}{{.Factor.N}}{{else}}generating semiprime...{{end}}</div>
       <div class="factor-result{{if eq .Factor.Status "solved"}} solved{{end}}" id="factor-result">
         {{- if eq .Factor.Status "solved"}}
-          = {{formatCommas .Factor.P}} &times; {{formatCommas .Factor.Q}}
+          = {{.Factor.P}} &times; {{.Factor.Q}}
         {{- else}}
           <span class="thinking-dots">thinking...</span>
         {{- end}}
@@ -230,7 +230,7 @@ const indexHTML = `<!doctype html>
       <div class="factor-last" id="factor-last" {{if or (not .Factor.History) (eq .Factor.Status "solved")}}style="display:none"{{end}}>
         {{- if and .Factor.History (ne .Factor.Status "solved")}}
         {{- with index .Factor.History 0}}
-        last solved: <span class="fh-eq">{{formatCommas .N}}</span> = {{formatCommas .P}} &times; {{formatCommas .Q}} ({{.DurationMs}}ms)
+        last solved: <span class="fh-eq">{{.N}}</span> = {{.P}} &times; {{.Q}} ({{.DurationMs}}ms)
         {{- end}}
         {{- end}}
       </div>
@@ -350,10 +350,10 @@ const indexHTML = `<!doctype html>
           return;
         }
         if (secEl) secEl.style.display = '';
-        nEl.textContent = d.n ? commas(d.n) : 'generating semiprime...';
+        nEl.textContent = d.n ? String(d.n) : 'generating semiprime...';
         if (d.status === 'solved' && d.p && d.q) {
           resEl.className = 'factor-result solved';
-          resEl.textContent = '= ' + commas(d.p) + ' \u00d7 ' + commas(d.q) + '  (' + fmtSec(d.elapsed_ms) + ')';
+          resEl.textContent = '= ' + d.p + ' \u00d7 ' + d.q + '  (' + fmtSec(d.elapsed_ms) + ')';
         } else {
           resEl.className = 'factor-result';
           dots = (dots % 3) + 1;
@@ -375,9 +375,9 @@ const indexHTML = `<!doctype html>
             lastEl.appendChild(document.createTextNode('last solved: '));
             var sp = document.createElement('span');
             sp.className = 'fh-eq';
-            sp.textContent = commas(item.n);
+            sp.textContent = String(item.n);
             lastEl.appendChild(sp);
-            lastEl.appendChild(document.createTextNode(' = ' + commas(item.p) + ' \u00d7 ' + commas(item.q) + ' (' + fmtSec(item.duration_ms) + ')'));
+            lastEl.appendChild(document.createTextNode(' = ' + item.p + ' \u00d7 ' + item.q + ' (' + fmtSec(item.duration_ms) + ')'));
           } else {
             lastEl.style.display = 'none';
           }
@@ -817,8 +817,8 @@ const adminHTML = `<!doctype html>
           <div id="preview-panel-text">you (US) -&gt; cloudflare edge -&gt; outbound tunnel -&gt; ClusterIP hub:8080</div>
         </div>
         <div class="preview-panel preview-factor" id="preview-factor" style="display:none">
-          <div>18,446,744,073,709,551,617</div>
-          <div id="preview-factor-res">= 4,294,967,291 &times; 4,294,967,311 (thinking... -&gt; solved)</div>
+          <div>18446744073709551617</div>
+          <div id="preview-factor-res">= 4294967291 &times; 4294967311 (thinking... -&gt; solved)</div>
         </div>
         <a id="preview-link" href="https://edge.jordan-lenchitz.org" target="_blank" rel="noopener">open live hub &rarr;</a>
       </div>
