@@ -290,7 +290,7 @@ const indexHTML = `<!doctype html>
     <h2>self-inspection</h2>
     <div class="panel">
       <div class="kv">
-        <div class="k">pod</div><div class="v">{{.Pod.Name}} ({{.Pod.Namespace}} · {{.Pod.IP}})</div>
+        <div class="k">pod</div><div class="v">{{.Pod.Name}} ({{.Pod.Namespace}} · private IP {{.Pod.IP}})</div>
         <div class="k">node</div><div class="v">{{.Pod.Node}}</div>
         <div class="k">gce silicon</div><div class="v">e2-micro · us-east1-b · Intel Broadwell (x86_64 · debian-12-bookworm · 30 GB SCSI)</div>
         <div class="k">gce posture</div><div class="v">shielded (Secure Boot · vTPM · Integrity Monitoring) · OS Login · satisfiesPzi=true · goog-terraform-provisioned</div>

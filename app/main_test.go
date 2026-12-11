@@ -46,7 +46,7 @@ func TestHubAndAdminThemeFlow(t *testing.T) {
 	if strings.Contains(body, "(0 inbound ports)") {
 		t.Fatalf("expected (0 inbound ports) to be removed from hub heading")
 	}
-	for _, want := range []string{"stdlib-only go static binary", "Intel Broadwell", "satisfiesPzi=true", "SUSPEND_SAFE_FPR"} {
+	for _, want := range []string{"stdlib-only go static binary", "Intel Broadwell", "satisfiesPzi=true", "SUSPEND_SAFE_FPR", "(apps · private IP 127.0.0.1)"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("expected %q in hub HTML", want)
 		}
