@@ -12,7 +12,7 @@ const (
 	factorWorkBurst  = 4 * time.Millisecond
 	factorSleepSlice = 18 * time.Millisecond
 	factorHoldSolved = 5 * time.Second
-	factorMaxHistory = 5
+	factorMaxHistory = 1
 )
 
 type factorHistoryItem struct {

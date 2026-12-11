@@ -43,6 +43,14 @@ func TestHubAndAdminThemeFlow(t *testing.T) {
 	if strings.Contains(body, "live semiprime factorization") {
 		t.Fatalf("factorizer should be OFF by default on hub")
 	}
+	if strings.Contains(body, "(0 inbound ports)") {
+		t.Fatalf("expected (0 inbound ports) to be removed from hub heading")
+	}
+	for _, want := range []string{"stdlib-only go static binary", "Intel Broadwell", "satisfiesPzi=true", "SUSPEND_SAFE_FPR"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("expected %q in hub HTML", want)
+		}
+	}
 
 	// 2. Public host cannot mutate /theme
 	form := url.Values{"palette": {"nord"}, "font": {"mono"}, "accent": {"emerald"}}

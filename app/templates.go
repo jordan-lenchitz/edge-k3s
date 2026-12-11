@@ -181,18 +181,17 @@ const indexHTML = `<!doctype html>
       font-size: 0.84em;
       color: var(--subtle);
     }
-    .factor-hist {
-      margin: 0.65rem 0 0;
-      padding: 0.55rem 0 0;
+    .factor-last {
+      margin: 0.55rem 0 0;
+      padding: 0.45rem 0 0;
       border-top: 1px solid var(--divider);
-      list-style: none;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-variant-numeric: tabular-nums;
       font-size: 0.8em;
       color: var(--subtle);
+      word-break: break-all;
     }
-    .factor-hist li { margin: 0.22rem 0; word-break: break-all; }
-    .factor-hist .fh-eq { color: var(--fg); }
+    .factor-last .fh-eq { color: var(--fg); }
     @keyframes pulseDot {
       0%, 100% { opacity: 0.35; }
       50% { opacity: 1; }
@@ -228,11 +227,13 @@ const indexHTML = `<!doctype html>
       <div class="factor-meta" id="factor-meta">
         {{- if .Factor.Bits}}{{.Factor.Bits}}-bit semiprime · {{end}}difficulty {{.Resolved.State.FactorizerDifficulty}} · pollard-brent on {{.Pod.Name}}
       </div>
-      <ul class="factor-hist" id="factor-hist" {{if not .Factor.History}}style="display:none"{{end}}>
-        {{- range .Factor.History}}
-        <li><span class="fh-eq">{{formatCommas .N}}</span> = {{formatCommas .P}} &times; {{formatCommas .Q}} ({{.DurationMs}}ms)</li>
+      <div class="factor-last" id="factor-last" {{if or (not .Factor.History) (eq .Factor.Status "solved")}}style="display:none"{{end}}>
+        {{- if and .Factor.History (ne .Factor.Status "solved")}}
+        {{- with index .Factor.History 0}}
+        last solved: <span class="fh-eq">{{formatCommas .N}}</span> = {{formatCommas .P}} &times; {{formatCommas .Q}} ({{.DurationMs}}ms)
         {{- end}}
-      </ul>
+        {{- end}}
+      </div>
     </div>
   </section>
   {{- end}}
@@ -259,7 +260,7 @@ const indexHTML = `<!doctype html>
     {{- end}}
 
     {{- if not .Resolved.State.HideHow}}
-    <h2>how this page reached you (0 inbound ports)</h2>
+    <h2>how this page reached you</h2>
     <div class="panel">
       <ul class="bullets">
         <li>0 public inbound ports are open on this vm
@@ -291,6 +292,9 @@ const indexHTML = `<!doctype html>
       <div class="kv">
         <div class="k">pod</div><div class="v">{{.Pod.Name}} ({{.Pod.Namespace}} · {{.Pod.IP}})</div>
         <div class="k">node</div><div class="v">{{.Pod.Node}}</div>
+        <div class="k">gce silicon</div><div class="v">e2-micro · us-east1-b · Intel Broadwell (x86_64 · debian-12-bookworm · 30 GB SCSI)</div>
+        <div class="k">gce posture</div><div class="v">shielded (Secure Boot · vTPM · Integrity Monitoring) · OS Login · satisfiesPzi=true · goog-terraform-provisioned</div>
+        <div class="k">gce plumbing</div><div class="v">onHostMaintenance=MIGRATE · STANDARD tier · IPV4_ONLY · ZonalOnly DNS · GVNIC · VIRTIO_SCSI_MULTIQUEUE · SEV_LIVE_MIGRATABLE_V2 · SUSPEND_SAFE_FPR</div>
         <div class="k">cgroup memory</div><div class="v">{{.Runtime.CgroupMemory.Summary}}</div>
         <div class="k">go heap</div><div class="v">{{.Runtime.HeapAllocHuman}} alloc / {{.Runtime.HeapSysHuman}} sys · {{.Runtime.Goroutines}} goroutines · {{.Runtime.GCCycles}} gc</div>
         <div class="k">uptime / reqs</div><div class="v">{{.Runtime.Uptime}} · {{.Runtime.RequestsTotal}} served</div>
@@ -316,7 +320,7 @@ const indexHTML = `<!doctype html>
     {{- end}}
 
     <div class="footer">
-      <span>zero-dependency go static binary on distroless/static</span>
+      <span>stdlib-only go static binary on distroless/static</span>
       <span><a href="/meta">/meta</a> · {{if .Resolved.State.FactorizerEnabled}}<a href="/factor">/factor</a> · {{end}}<a href="/healthz">/healthz</a></span>
     </div>
   </main>
@@ -326,7 +330,7 @@ const indexHTML = `<!doctype html>
       var nEl = document.getElementById('factor-n');
       var resEl = document.getElementById('factor-result');
       var metaEl = document.getElementById('factor-meta');
-      var histEl = document.getElementById('factor-hist');
+      var lastEl = document.getElementById('factor-last');
       var secEl = document.getElementById('factor-section');
       if (!nEl || !resEl) return;
 
@@ -363,18 +367,20 @@ const indexHTML = `<!doctype html>
         if (d.solved_count) parts.push(d.solved_count + ' solved');
         metaEl.textContent = parts.join(' \u00b7 ');
 
-        if (histEl && d.history && d.history.length) {
-          histEl.style.display = '';
-          histEl.textContent = '';
-          d.history.forEach(function(item) {
-            var li = document.createElement('li');
+        if (lastEl) {
+          if (d.status !== 'solved' && d.history && d.history.length) {
+            var item = d.history[0];
+            lastEl.style.display = '';
+            lastEl.textContent = '';
+            lastEl.appendChild(document.createTextNode('last solved: '));
             var sp = document.createElement('span');
             sp.className = 'fh-eq';
             sp.textContent = commas(item.n);
-            li.appendChild(sp);
-            li.appendChild(document.createTextNode(' = ' + commas(item.p) + ' \u00d7 ' + commas(item.q) + ' (' + fmtSec(item.duration_ms) + ')'));
-            histEl.appendChild(li);
-          });
+            lastEl.appendChild(sp);
+            lastEl.appendChild(document.createTextNode(' = ' + commas(item.p) + ' \u00d7 ' + commas(item.q) + ' (' + fmtSec(item.duration_ms) + ')'));
+          } else {
+            lastEl.style.display = 'none';
+          }
         }
       }
 
