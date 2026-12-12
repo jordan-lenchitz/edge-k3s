@@ -334,9 +334,6 @@ const indexHTML = `<!doctype html>
       var secEl = document.getElementById('factor-section');
       if (!nEl || !resEl) return;
 
-      function commas(s) {
-        return String(s || '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-      }
       function fmtSec(ms) {
         return (Math.max(0, ms || 0) / 1000).toFixed(1) + 's';
       }
@@ -363,7 +360,7 @@ const indexHTML = `<!doctype html>
         var parts = [];
         if (d.bits) parts.push(d.bits + '-bit semiprime');
         parts.push('difficulty ' + (d.difficulty || 'medium'));
-        if (d.iterations) parts.push(commas(d.iterations) + ' steps');
+        if (d.iterations) parts.push(d.iterations + ' steps');
         if (d.solved_count) parts.push(d.solved_count + ' solved');
         metaEl.textContent = parts.join(' \u00b7 ');
 
