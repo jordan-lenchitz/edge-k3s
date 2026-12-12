@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	factorWorkBurst  = 4 * time.Millisecond
-	factorSleepSlice = 18 * time.Millisecond
-	factorHoldSolved = 5 * time.Second
+	factorWorkBurst  = 2 * time.Millisecond
+	factorSleepSlice = 48 * time.Millisecond
+	factorHoldSolved = 15 * time.Second
 	factorMaxHistory = 1
 )
 
@@ -68,11 +68,11 @@ func newFactorWorker() *factorWorker {
 func primeBitsForDifficulty(diff string) int {
 	switch diff {
 	case "chill":
-		return 34 // ~68-bit semiprime (~20-21 digits)
+		return 32 // ~64-bit semiprime (~19-20 digits)
 	case "spicy":
-		return 42 // ~84-bit semiprime (~25-26 digits)
+		return 40 // ~80-bit semiprime (~24 digits)
 	default:
-		return 38 // ~76-bit semiprime (~23 digits)
+		return 36 // ~72-bit semiprime (~22 digits)
 	}
 }
 
@@ -174,8 +174,11 @@ func (fw *factorWorker) runLoop(ctx context.Context, difficulty string, done cha
 			return
 		}
 
-		n, err := generateSemiprime(pBits)
+		n, err := generateSemiprime(ctx, pBits)
 		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			if !sleepCtx(ctx, time.Second) {
 				return
 			}
@@ -247,19 +250,28 @@ func (fw *factorWorker) runLoop(ctx context.Context, difficulty string, done cha
 	}
 }
 
-func generateSemiprime(primeBits int) (*big.Int, error) {
+func generateSemiprime(ctx context.Context, primeBits int) (*big.Int, error) {
 	p, err := rand.Prime(rand.Reader, primeBits)
 	if err != nil {
 		return nil, err
 	}
+	if !sleepCtx(ctx, factorSleepSlice) {
+		return nil, ctx.Err()
+	}
 	var q *big.Int
 	for range 8 {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		q, err = rand.Prime(rand.Reader, primeBits)
 		if err != nil {
 			return nil, err
 		}
 		if p.Cmp(q) != 0 {
 			break
+		}
+		if !sleepCtx(ctx, factorSleepSlice) {
+			return nil, ctx.Err()
 		}
 	}
 	return new(big.Int).Mul(p, q), nil
@@ -396,8 +408,16 @@ func brentFactor(ctx context.Context, n *big.Int, onProgress func(uint64)) (*big
 				if g.Cmp(one) > 0 {
 					break
 				}
-				if totalIters&255 == 0 && ctx.Err() != nil {
-					return nil, totalIters, false
+				if totalIters&63 == 0 {
+					if time.Since(burstStart) >= factorWorkBurst {
+						if onProgress != nil {
+							onProgress(totalIters)
+						}
+						if !sleepCtx(ctx, factorSleepSlice) {
+							return nil, totalIters, false
+						}
+						burstStart = time.Now()
+					}
 				}
 			}
 		}

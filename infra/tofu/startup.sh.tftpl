@@ -48,15 +48,15 @@ kubelet-arg:
 EOF
 chmod 0600 /etc/rancher/k3s/config.yaml
 
-# tune Go GC for k3s on a 1 GB VM (high enough to avoid GC thrashing, capped below OOM)
+# tune Go GC for k3s on a 1 GB VM (keeps working set in RAM instead of ping-ponging through zram)
 mkdir -p /etc/systemd/system/k3s.service.d
 cat <<'EOF' > /etc/systemd/system/k3s.service.d/10-memlimit.conf
 [Service]
-Environment="GOGC=100"
-Environment="GOMEMLIMIT=420MiB"
+Environment="GOGC=75"
+Environment="GOMEMLIMIT=280MiB"
 EOF
 
-systemctl disable --now google-osconfig-agent 2>/dev/null || true
+systemctl disable --now google-osconfig-agent exim4 rsyslog haveged 2>/dev/null || true
 
 # apply sysctl + enable/restart zram (zram-only; no HDD swapfile to avoid 22-IOPS pd-standard freezes)
 sysctl --system

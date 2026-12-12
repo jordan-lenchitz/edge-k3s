@@ -468,9 +468,9 @@ var (
 	}
 
 	difficultyOptions = []themeOption{
-		{ID: "chill", Label: "Chill (~68-bit, ~2-5s)"},
-		{ID: "medium", Label: "Medium (~76-bit, ~5-15s)"},
-		{ID: "spicy", Label: "Spicy (~84-bit, ~15-45s)"},
+		{ID: "chill", Label: "Chill (~64-bit, ~3-8s)"},
+		{ID: "medium", Label: "Medium (~72-bit, ~10-25s)"},
+		{ID: "spicy", Label: "Spicy (~80-bit, ~30-90s)"},
 	}
 
 	placementOptions = []themeOption{
