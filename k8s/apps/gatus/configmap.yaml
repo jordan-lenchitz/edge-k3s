@@ -15,24 +15,24 @@ data:
       dashboard-subheading: Showing the real-time health of jordan-lenchitz.org
       default-sort-by: group
     endpoints:
-      - name: edge-k3s hub (healthz)
-        group: cluster
-        url: "http://hub.apps.svc.cluster.local:8080/healthz"
-        interval: 60s
-        conditions:
-          - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 2000"
-
-      - name: edge-k3s hub (index)
-        group: cluster
+      - name: main page (index)
+        group: edge-k3s
         url: "http://hub.apps.svc.cluster.local:8080/"
         interval: 65s
         conditions:
           - "[STATUS] == 200"
           - "[RESPONSE_TIME] < 2000"
 
-      - name: edge-k3s hub (meta)
-        group: cluster
+      - name: health check (/healthz)
+        group: edge-k3s
+        url: "http://hub.apps.svc.cluster.local:8080/healthz"
+        interval: 60s
+        conditions:
+          - "[STATUS] == 200"
+          - "[RESPONSE_TIME] < 2000"
+
+      - name: meta endpoint (/meta)
+        group: edge-k3s
         url: "http://hub.apps.svc.cluster.local:8080/meta"
         interval: 70s
         conditions:
